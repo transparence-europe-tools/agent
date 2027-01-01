@@ -1,5 +1,6 @@
 """Parcours hors ligne sur un profil temporaire, exports et preuves synthétiques."""
 import csv
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -15,7 +16,7 @@ sys.path.insert(0, str(ROOT / "agent"))
 import te
 from privacy import possible_name
 
-ID = "101234567"
+ID = "990000123"
 
 
 class LocalKit(unittest.TestCase):
@@ -43,17 +44,35 @@ class LocalKit(unittest.TestCase):
         return result.stdout if ok else result.stderr
 
     def cli(self, *args, **kwargs):
+        if args[0] == "begin" and "--page" not in args:
+            args = (*args, "--page", te.SITE, "--reserved-at", datetime.now(timezone.utc).isoformat())
+        if args[0] == "begin" and "--form" not in args:
+            capture = self.home / "formulaire.md"
+            if self.md.exists():
+                capture.write_bytes(self.md.read_bytes())
+            args = (*args, "--form", capture)
+        if args[0] == "confirm" and "--receipt" not in args:
+            args = (*args, "--receipt", self.receipt(args[args.index("--reference") + 1]))
         return self.command("kit.py", *args, **kwargs)
+
+    def receipt(self, ref, **change):
+        path = self.home / "observation.json"
+        data = dict(id=ID, reference=ref, etat="enregistré", url=te.SITE + "/?lang=fr",
+                    observe_le=datetime.now(timezone.utc).isoformat(),
+                    markdown_sha256=hashlib.sha256(self.md.read_bytes()).hexdigest())
+        data.update(change)
+        te.dump(path, data)
+        return path
 
     def cordis(self, net="40,00", ended="false", second="B", cost="125"):
         with zipfile.ZipFile(self.zip, "w") as z:
             z.writestr("project.csv", "id;ecMaxContribution;totalCost;status;startDate;endDate;title\n"
-                       "101234568;8;9;SIGNED;2025-02-02;2027-02-02;texte;annexe\n"
+                       "990000124;8;9;SIGNED;2025-02-02;2027-02-02;texte;annexe\n"
                        f"{ID};100;{cost};SIGNED;2025-01-01;2027-12-31;Texte hors rapport\n")
             z.writestr("organization.csv",
                        "projectID;organisationID;netEcContribution;role;country;endOfParticipation;name\n"
                        f"{ID};A;60;coordinator;BE;false;Jean Dupont\n"
-                       f"{ID};{second};{net};partner;FR;{ended};Marie Curie\n")
+                       f"{ID};{second};{net};partner;FR;{ended};Lina Brumefictive\n")
 
     def fts(self, extra=(), paid="40"):
         with self.csv.open("w", encoding="utf-8-sig", newline="") as file:
@@ -66,7 +85,8 @@ class LocalKit(unittest.TestCase):
 
     def analyse(self, with_fts=True, **kwargs):
         args = ("--fts", "2025=" + str(self.csv)) if with_fts else ()
-        return self.cli("analyse", ID, "--cordis", self.zip, *args, **kwargs)
+        return self.cli("analyse", ID, "--cordis", self.zip, "--consulted-at",
+                        "2025-04-01T09:30:00+02:00", *args, **kwargs)
 
     def assist(self):
         self.cli("config", "--mode", "assiste", "--url", te.SITE, "--pseudo", "Citoyen_test")
@@ -81,6 +101,227 @@ class LocalKit(unittest.TestCase):
         text = text.replace("Fiche à vérifier.", "Fiche et exports consultés le 2025-04-01.")
         text = text.replace("Dates de consultation à renseigner par le relecteur.", "")
         self.md.write_text(text, encoding="utf-8")
+
+    def test_garde_site_reservation_et_defaut(self):
+        self.ready()
+        self.cli("approve", ID, "--reviewed")
+        self.cli("begin", ID, "--automatic", ok=False)
+        for page, delay in ((te.SITE, 1801), (te.SITE + ".invalid", 0), (te.garde.TRANSITION, 0)):
+            when = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - delay, timezone.utc)
+            self.cli("begin", ID, "--page", page, "--reserved-at", when.isoformat(), ok=False)
+            self.assertIn("validé", self.cli("state", ID))
+        self.cli("config", "--url", te.garde.TRANSITION, "--automatic")
+        self.cli("begin", ID, "--page", te.garde.TRANSITION, "--reserved-at",
+                 datetime.now(timezone.utc).isoformat(), "--automatic", ok=False)
+        self.cli("config", "--mode", "local")
+        self.assertFalse(te.load(self.data / "settings.json")["automatic"])
+
+    def test_parcours_echantillon_et_automatique(self):
+        import sqlite3
+        self.ready()
+        self.cli("config", "--automatic")
+        self.cli("decision", ID)
+        db = sqlite3.connect(self.data / "journal.db")
+        self.addCleanup(db.close)
+        with db:
+            for n in range(3):
+                te.event(db, str(990001000 + n), "confirmé")
+            db.execute("insert into draws values (0,1,'test')")
+        self.assertIn("échantillon", self.cli("decision", ID))
+        self.cli("begin", ID, "--automatic", ok=False)
+        self.cli("approve", ID, "--reviewed", ok=False)
+        self.cli("approve", ID, "--reviewed", "--concordance", "oui")
+        self.cli("begin", ID, "--automatic", ok=False)
+        self.cli("begin", ID)
+        self.cli("submitted", ID)
+        self.cli("confirm", ID, "--reference", "TEMOIN")
+        self.assertIn("ordinaire", self.cli("decision", "990000876"))
+        self.assertEqual(db.execute("select kind, concordance from reviews").fetchall(), [("échantillon", "oui")])
+
+    def test_opt_in_hors_echantillon(self):
+        import sqlite3
+        self.ready()
+        self.cli("config", "--automatic")
+        db = sqlite3.connect(self.data / "journal.db")
+        self.addCleanup(db.close)
+        with db:
+            for n in range(3):
+                te.event(db, str(990001000 + n), "confirmé")
+            db.execute("insert into draws values (0,8,'test')")
+        self.cli("begin", ID, "--automatic")
+        self.cli("reconcile", ID, "--absent")
+        self.cli("begin", ID, "--automatic", ok=False)
+
+    def test_prevol_reel_bloque_avant_traitement(self):
+        self.assertIn("39 bancs", self.cli("selftest"))
+        module = self.profile / "skills/transparence-europe/preflight.py"
+        with module.open("a", encoding="utf-8") as stream:
+            stream.write("\ndef b34(te):\n    raise ValueError('panne fictive')\n")
+        self.assertIn("B34", self.analyse(ok=False))
+        self.assertIn("B34", self.cli("status", ok=False))
+        self.assertFalse(self.folder.exists())
+        self.assertFalse((self.data / "journal.db").exists())
+
+    def test_comparer_horodatage_seul_depuis_le_profil(self):
+        self.analyse()
+        doc = te.load(self.json)
+        autre = self.home / "copie.json"
+        doc["provenance"]["date_extraction_utc"] = "2025-01-01T00:00:00Z"
+        te.dump(autre, doc)
+        self.cli("compare", self.json, autre)
+        self.cli("compare", self.json, autre, "--strict", ok=False)
+        doc["fts"]["consomme"] += 1
+        te.dump(autre, doc)
+        self.cli("compare", self.json, autre, ok=False)
+
+    def test_fiche_probante_et_limite_de_confiance(self):
+        self.analyse()
+        folder = self.data / "preuves"
+        fiche = te.load(folder / (ID + ".json"))
+        md = (folder / (ID + ".md")).read_text()
+        self.assertEqual(fiche["releve_sha256"], te.digest(self.json))
+        self.assertEqual(fiche["version"], (ROOT / "VERSION").read_text().strip())
+        self.assertEqual(fiche["calcul"]["ecart"], 0)
+        self.assertEqual(fiche["calcul"]["fts"]["consomme"], 4000)
+        self.assertEqual([c["net"] for c in fiche["calcul"]["contributions"]], [6000, 4000])
+        self.assertEqual(fiche["sources"][-1]["consultation_declaree"], "2025-04-01T09:30:00+02:00")
+        self.assertIn("100,00 € − 100,00 € = 0,00 €", md)
+        self.assertIn("40,00 €", md)
+        for source in fiche["sources"]:
+            self.assertIn(source["url"], md)
+        self.assertNotIn("Dupont", md)
+        for ext in (".json", ".md"):
+            path = folder / (ID + ext)
+            raw = path.read_bytes()
+            path.write_bytes(raw + b" ")
+            self.assertIn("preuve", self.cli("check", ID, ok=False))
+            path.write_bytes(raw)
+
+    def test_pas_de_fausse_consultation_ni_zero(self):
+        self.cli("analyse", ID, "--cordis", self.zip)
+        preuve = self.data / "preuves"
+        obj = te.load(preuve / (ID + ".json"))
+        self.assertIsNone(obj["sources"][-1]["consultation_declaree"])
+        self.assertIsNone(obj["calcul"]["fts"]["consomme"])
+        self.assertEqual(obj["verdict"], "Bloqué")
+        self.assertIn("consultation inconnue", (preuve / (ID + ".md")).read_text())
+
+    def test_liste_locale_et_point_extension_commun(self):
+        import sqlite3
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("create table events(pid,status)")
+        with self.assertRaisesRegex(ValueError, "Doublon"):
+            te.preuves.check_duplicate(db, ID, self.data, shared=lambda: [ID])
+        path = self.data / "deja-traites.json"
+        for ids in ([ID], [int(ID)], {}):
+            te.dump(path, ids)
+            self.analyse(ok=False)
+            self.assertFalse(self.json.exists())
+        te.dump(path, [])
+        self.ready()
+        self.cli("approve", ID, "--reviewed")
+        te.dump(path, [ID])
+        self.assertIn("Doublon", self.cli("begin", ID, ok=False))
+
+    def test_controle_du_formulaire_et_du_texte_au_dernier_instant(self):
+        self.ready()
+        self.cli("approve", ID, "--reviewed")
+        copie = self.home / "copie.md"
+        original = self.md.read_text()
+        for change in (original + " ", original.replace("100,00", "110,00")):
+            copie.write_text(change)
+            self.assertIn("formulaire", self.cli("begin", ID, "--form", copie, ok=False))
+        self.cli("begin", ID, "--form", self.md, ok=False)
+        for change in (original + "x" * 3801, original.replace("europa.eu", "europa.invalid"),
+                       original.replace("Objectifs examinés", "Objectifs examinés, 900 euros"),
+                       original.replace("SIGNED", "CLOSED")):
+            self.md.write_text(change)
+            self.cli("check", ID, ok=False)
+            self.cli("begin", ID, ok=False)
+        self.assertIn("validé", self.cli("state", ID))
+
+    def test_pas_de_deuxieme_depot_apres_clic_sans_preuve(self):
+        self.ready()
+        self.cli("approve", ID, "--reviewed")
+        self.cli("begin", ID)
+        self.cli("confirm", ID, "--reference", "OK1", ok=False)
+        self.cli("submitted", ID)
+        self.cli("submitted", ID, ok=False)
+        for update in ({"id": "990000124"}, {"etat": "en attente"}, {"reference": "AUTRE"},
+                       {"url": te.SITE + ".invalid"}, {"markdown_sha256": "1" * 64},
+                       {"observe_le": "2021-01-01T00:00:00Z"}, {"observe_le": "2999-01-01T00:00:00Z"},
+                       {"extra": "champ superflu"}):
+            self.cli("confirm", ID, "--reference", "OK1", "--receipt", self.receipt("OK1", **update), ok=False)
+        self.assertIn("non confirmé", self.cli("state", ID))
+        self.cli("begin", ID, ok=False)
+        self.cli("approve", ID, "--reviewed", ok=False)
+        self.cli("analyse", ID, "--cordis", self.zip, "--replace", ok=False)
+        self.cli("confirm", ID, "--reference", "OK1")
+        self.cli("begin", ID, ok=False)
+        self.assertIn("confirmé", self.cli("state", ID))
+
+    def test_statistiques_session_et_import_usage(self):
+        self.cli("start")
+        self.ready()
+        self.cli("approve", ID, "--reviewed")
+        self.cli("begin", ID, "--page", "https://erreur.invalid", "--reserved-at",
+                 datetime.now(timezone.utc).isoformat(), ok=False)
+        self.cli("begin", ID)
+        journal = self.data / "journal.json"
+        self.assertEqual(te.load(journal)["cumul"]["envoyes"], 0)
+        self.cli("submitted", ID)
+        self.assertEqual(te.load(journal)["cumul"]["taux_confirmation"], 0)
+        self.cli("confirm", ID, "--reference", "TEST-001")
+        self.cli("tokens", ID, "--usage-id", "appel-1", "--input", "100", "--cached", "70", "--output", "30")
+        usage = self.home / "jetons.json"
+        te.dump(usage, {"usage": {"input_tokens": 50, "output_tokens": 20, "total_tokens": 70,
+                                 "input_tokens_details": {"cached_tokens": 25}}, "texte": "NE_PAS_COPIER"})
+        for _ in range(2):
+            self.cli("tokens", ID, "--usage-id", "appel-2", "--usage-file", usage)
+        self.cli("start")
+        self.cli("report")
+        doc = te.load(journal)
+        self.assertEqual(doc["tokens_par_dossier"][ID], dict(mesures=2, entree=150, cache=95,
+                                                             hors_cache=55, sortie=50, total=200))
+        self.assertEqual(doc["sessions"][-1]["statistiques"]["traites"], 0)
+        self.assertEqual(doc["sessions"][-2]["dossiers"][ID]["blocages"][0]["motif"], "domaine")
+        self.assertEqual(doc["cumul"]["taux_confirmation"], 100)
+        self.assertIsNone(doc["cumul"]["taux_concordance"])
+        self.assertIn("100,00 %", (self.data / "stats.md").read_text())
+        for secret in ("TEST-001", "appel-2", "NE_PAS_COPIER", "Citoyen_test", "erreur.invalid"):
+            self.assertNotIn(secret, journal.read_text())
+
+    def test_echec_export_apres_tentative_ne_permet_pas_un_renvoi(self):
+        self.ready()
+        self.cli("approve", ID, "--reviewed")
+        stats = self.data / "stats.md"
+        stats.unlink()
+        stats.symlink_to(self.home / "inexistant")
+        self.assertIn("Export interrompu", self.cli("begin", ID, ok=False))
+        stats.unlink()
+        self.cli("report")
+        self.assertIn("indéterminé", self.cli("state", ID))
+        self.cli("begin", ID, ok=False)
+        self.assertEqual(te.load(self.data / "journal.json")["cumul"]["envoyes"], 0)
+
+    def test_desaccord_mesure_et_blocage_analyse(self):
+        import sqlite3
+        self.ready()
+        db = sqlite3.connect(self.data / "journal.db")
+        self.addCleanup(db.close)
+        with db:
+            for n in range(3):
+                te.event(db, str(990001000 + n), "confirmé")
+            db.execute("insert into draws values (0,1,'test')")
+        self.cli("approve", ID, "--reviewed", "--concordance", "non")
+        stats = te.load(self.data / "journal.json")["cumul"]
+        self.assertEqual((stats["bloques"], stats["desaccords"], stats["taux_concordance"]), (1, 1, 0))
+        self.cli("begin", ID, ok=False)
+        self.cli("analyse", ID, "--cordis", self.zip, "--replace")
+        last = te.load(self.data / "journal.json")["sessions"][-1]["dossiers"][ID]
+        self.assertEqual(last["evenements"][-1]["statut"], "bloqué")
+        self.assertIn("sources", {r["motif"] for r in last["blocages"]})
 
     def test_profile_and_demo(self):
         self.command("install.py", "--check")
@@ -154,7 +395,7 @@ class LocalKit(unittest.TestCase):
         self.assertEqual(len(data["fts"]["references"]["AB.1"]["lignes"]), 2)
         self.assertEqual(data["sources"][1]["sha256"], hashlib.sha256(self.csv.read_bytes()).hexdigest())
         both = self.md.read_text(encoding="utf-8") + self.json.read_text(encoding="utf-8")
-        for term in ("Jean Dupont", "Marie Curie", "Aucune anomalie", "consultés le"):
+        for term in ("Jean Dupont", "Lina Brumefictive", "Aucune anomalie", "consultés le"):
             self.assertNotIn(term, both)
         self.cli("check", ID)
         self.cli("approve", ID, "--reviewed", ok=False)
@@ -218,7 +459,7 @@ class LocalKit(unittest.TestCase):
         self.md.write_text(self.md.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
 
     def test_multiline_names(self):
-        for name in ("Jean\nDupont", "JEAN\r\nDUPONT", "Dr Jean  \n\tDupont", "Marie\rCURIE",
+        for name in ("Jean\nDupont", "JEAN\r\nDUPONT", "Dr Jean  \n\tDupont", "Lina\rBRUMEFICTIVE",
                      "Jean\n\nDupont", "Jean\u2028Dupont", "Jean\\\nDupont", "Plafond UE\nJean\nDupont"):
             with self.subTest(name=name):
                 self.assertTrue(possible_name("Le dossier cite " + name + "."))
@@ -262,6 +503,7 @@ class LocalKit(unittest.TestCase):
         self.cli("begin", ID, ok=False)
         self.cli("approve", ID, "--reviewed", ok=False)
         self.assertIn("indéterminé", self.cli("state", ID))
+        self.cli("submitted", ID)
         self.cli("confirm", ID, "--reference", "123")
         self.assertIn("confirmé", self.cli("state", ID))
         self.cli("confirm", ID, "--reference", "123", ok=False)

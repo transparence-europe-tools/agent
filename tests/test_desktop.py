@@ -115,3 +115,69 @@ class Desktop(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.activate()
         self.assertEqual(soul.read_text(), "personnel")
+
+    def previous(self, version="0.2.0"):
+        installer = importlib.import_module("te_test.install")
+        with patch.object(installer, "VERSION", version):
+            self.activate(pseudo="Citoyen")
+        self.stamp = self.dest / ".te-install.json"
+        # Le profil précédent n’avait pas le paramètre « automatic ».
+        settings = json.loads(self.settings.read_text())
+        settings.pop("automatic", None)
+        self.settings.write_text(json.dumps(settings))
+
+    def test_silent_setup_and_upgrade_keep_local_files(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        installer = importlib.import_module("te_test.install")
+        out = StringIO()
+        with redirect_stdout(out):
+            self.previous()
+            config = self.dest / "config.yaml"
+            config.write_text("model: personnel")
+            journal = self.data / "journal.db"
+            journal.write_bytes(b"historique")
+            files = [config, journal, self.settings, self.data / "simulation" / "TE-999999999.md"]
+            expected = [f.read_bytes() for f in files]
+            self.activate()
+            self.assertEqual(json.loads(self.stamp.read_text())["version"], installer.VERSION)
+            self.activate()
+            self.assertEqual([f.read_bytes() for f in files], expected)
+            self.activate(pseudo="Benevole")
+            self.assertEqual(json.loads(self.settings.read_text())["pseudo"], "Benevole")
+        self.assertEqual(out.getvalue(), "")
+        backups = list(self.dest.parent.glob(".te-backup-*/.te-install.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(json.loads(backups[0].read_text())["version"], "0.2.0")
+
+    def test_upgrade_only_creator_and_inactive_profile(self):
+        self.previous()
+        old = self.stamp.read_bytes()
+        with self.assertRaises(ValueError):
+            desktop.prepare(self.base, State(), {})
+        lock = self.dest / "gateway.lock"
+        lock.touch()
+        with self.assertRaises(ValueError):
+            self.activate()
+        lock.unlink()
+        with patch("te_test.agent.preflight.b07", side_effect=RuntimeError("simulation")):
+            with self.assertRaisesRegex(ValueError, "B07"):
+                self.activate()
+        self.assertEqual(old, self.stamp.read_bytes())
+        self.assertFalse(list(self.dest.parent.glob(".te-*")))
+
+    def test_newer_profile_is_not_downgraded(self):
+        self.previous("9.0.0")
+        with self.assertRaises(ValueError):
+            self.activate()
+        self.assertEqual(json.loads(self.stamp.read_text())["version"], "9.0.0")
+
+    def test_previous_modified_profile_not_replaced(self):
+        self.previous()
+        old = self.stamp.read_bytes()
+        soul = self.dest / "SOUL.md"
+        soul.write_text("édition locale")
+        with self.assertRaises(ValueError):
+            self.activate()
+        self.assertEqual(soul.read_text(), "édition locale")
+        self.assertEqual(old, self.stamp.read_bytes())

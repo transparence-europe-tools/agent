@@ -1,5 +1,13 @@
 # Historique
 
+## 0.3.0-rc1 · 1er janvier 2027
+
+- Le profil contrôle le site, la durée de réservation, les noms, les sources et les dossiers à relire. La délégation du clic reste désactivée par défaut.
+- Le moteur exécute les 39 contrôles locaux décrits dans [la comparaison avec Vigilance](docs/ecarts-vigilance.md).
+- Des fiches de preuve accompagnent le calcul. Le contrôle final vérifie le texte et les éventuels doublons. Une tentative sans confirmation bloque le renvoi.
+- Le journal JSON et le bilan de session distinguent les blocages, les relectures et les confirmations.
+- Le plugin Desktop teste la simulation en silence et met à jour les profils 0.2.0 intacts créés par ce plugin.
+
 ## 0.2.0 · 1er janvier 2027
 
 Hermès Desktop peut installer le profil bénévole depuis une seule adresse Git. Le plugin vérifie un exemple hors ligne avant de créer le profil. Le pseudonyme et le destinataire facultatif se règlent dans Hermès.

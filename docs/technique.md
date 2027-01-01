@@ -49,6 +49,10 @@ python3 kit.py state 101217407
 
 Le paramètre facultatif `--model` consigne le nom réel du modèle utilisé. Une seconde analyse du même dossier exige `--replace` et peut écraser les annotations locales. Sauvegardez-les d’abord. Une tentative incertaine ou un dépôt confirmé bloque le remplacement.
 
+## Suivre une session
+
+Après les 39 contrôles hors ligne, `python3 kit.py start` ouvre une session. Consultez les fiches dans `te-data/preuves/` et les indicateurs dans `te-data/stats.md`. Le [guide des indicateurs](mesures.md) précise les dénominateurs et l’import de compteurs réels par dossier. Une mesure absente reste inconnue.
+
 ## Mettre à jour
 
 Fermez le profil et sa passerelle, puis sauvegardez vos dossiers de travail hors du dépôt. Dans le dossier cloné :

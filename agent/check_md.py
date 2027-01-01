@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 
 if __package__:
-    from .privacy import possible_name
+    from .privacy import _semble_personne, normaliser, possible_name
 else:
-    from privacy import possible_name
+    from privacy import _semble_personne, normaliser, possible_name
 
 MAX_CHARS = 3800
 CHAMPS = [
@@ -38,6 +38,40 @@ CHOIX = {
 }
 
 
+LIEN_HORS_SOURCES = re.compile(
+    r"(?:[a-z][a-z0-9+.\-]*://|//|\b(?:https?|ftp|mailto|data|javascript|file|tel)\s*:|"
+    r"@|\bwww\.|[\w-]+\.(?:[^\W\d_]{2,}|xn--[\w-]+)\b|"
+    r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|"
+    r"\]\s*[:(\[]|&(?:#\w+|[a-z]+);|%[0-9a-f]{2}|<|>)", re.I)
+URL_FTS = re.compile(
+    r"https://ec\.europa\.eu/budget/financial-transparency-system/download/20[0-9]{2}_FTS_dataset_en\.csv")
+
+
+def verifier_sources(lines, pid, errors):
+    start = lines.index("## Sources")
+    src = [line for line in lines[start + 1:] if line.strip()]
+    if len(src) != 3:
+        errors.append("Trois lignes de sources attendues.")
+        return
+    if src[0] != f"[1] https://cordis.europa.eu/project/id/{pid}/fr":
+        errors.append("Source 1 incorrecte. Fiche CORDIS du projet exigée.")
+    used = {"1"}
+    if src[1] != "[2] Non utilisée":
+        if not src[1].startswith("[2] ") or not URL_FTS.fullmatch(src[1][4:]):
+            errors.append("Source 2 incorrecte. Export annuel FTS officiel exigé.")
+        else:
+            used.add("2")
+    if src[2] != "[3] Non utilisée":
+        errors.append("Source 3 non autorisée.")
+    body = normaliser("\n".join(lines[:start])).replace("\\", "")
+    # Le corps v6 est du texte simple avec des renvois numériques seulement.
+    if LIEN_HORS_SOURCES.search(body) or re.search(r"[\[\]]", re.sub(r"\[[123]\]", "", body)):
+        errors.append("Lien, adresse ou renvoi non autorisé dans le texte.")
+    refs = set(re.findall(r"\[([123])\]", body))
+    if refs != used:
+        errors.append("Les renvois doivent correspondre aux sources utilisées.")
+
+
 def texte_pour_noms(lines):
     """Séparer les rubriques et champs v6 sans couper le texte libre sur plusieurs lignes."""
     champs = tuple(nom + ": " for nom in CORDIS + FTS)
@@ -45,7 +79,7 @@ def texte_pour_noms(lines):
     for line in lines:
         if line in RUBRIQUES:
             contenu.append("|")
-        elif line.startswith(champs):
+        elif line.startswith(champs) or line.startswith("- "):
             contenu.append("|" + line)
         else:
             contenu.append(line)
@@ -78,6 +112,8 @@ def controler_texte(path, text, projet=None):
         pid = ""
     elif path.name != f"TE-{pid}.md":
         errors.append(f"Nom attendu : TE-{pid}.md.")
+    if not re.fullmatch(r"[0-9]{5,12}", pid):
+        errors.append("Identifiant de projet incorrect.")
     n = len(text)
     if n > MAX_CHARS:
         errors.append(f"{n} caractères ; maximum {MAX_CHARS}.")
@@ -86,6 +122,10 @@ def controler_texte(path, text, projet=None):
     elif pid and not lines[0].startswith(f"# {pid} — "):
         errors.append("Titre ou identifiant incorrect.")
     positions, valeurs = [], {}
+    for label in CHAMPS + CORDIS + FTS:
+        pattern = r"(?m)^[^\w\n]*" + re.escape(label) + r"\s*(?=[:—])"
+        if len(re.findall(pattern, text, re.I)) != 1:
+            errors.append(f"Champ absent ou répété : {label}.")
     for label in CHAMPS:
         found = [(i, l) for i, l in enumerate(lines) if l.startswith(f"- {label} — ")]
         if len(found) != 1:
@@ -113,27 +153,7 @@ def controler_texte(path, text, projet=None):
     if headings != RUBRIQUES:
         errors.append("Les cinq rubriques sont absentes, répétées ou dans le mauvais ordre.")
     if "## Sources" in lines:
-        src = [l for l in lines[lines.index("## Sources") + 1:] if l.strip()]
-        if len(src) != 3:
-            errors.append("Trois lignes de sources attendues.")
-        used = set()
-        for i, l in enumerate(src, 1):
-            m = re.fullmatch(r"\[(\d)\] (.+)", l)
-            if not m or m.group(1) != str(i):
-                errors.append(f"Ligne de source {i} incorrecte.")
-                continue
-            url = m.group(2)
-            if url == "Non utilisée" and i > 1:
-                continue
-            used.add(i)
-            if not re.fullmatch(r"https://\S+", url) or len(url) > 800:
-                errors.append(f"Source {i} : URL HTTPS invalide.")
-        body = "\n".join(lines[:lines.index("## Sources")])
-        refs = {int(x) for x in re.findall(r"\[(\d+)\]", body)}
-        if not refs:
-            errors.append("Aucun renvoi vers les sources dans le texte.")
-        if refs - used:
-            errors.append("Renvoi vers une source absente ou non utilisée.")
+        verifier_sources(lines, pid, errors)
     if "## Financement et calcul" in lines:
         start = lines.index("## Financement et calcul") + 1
         while start < len(lines) and not lines[start].strip():
@@ -144,10 +164,17 @@ def controler_texte(path, text, projet=None):
                 errors.append(f"Ligne financière attendue : {name}.")
             elif name == "Convention" and pid and line != f"Convention: {pid}":
                 errors.append("La convention ne correspond pas au projet.")
-        bloc = "\n".join(lines[start:start + 40])
-        for name in FTS:
-            if not re.search(r"^" + re.escape(name) + r": .+$", bloc, re.M):
-                errors.append(f"Ligne FTS attendue : {name}.")
+            elif name == "Coordinateur":
+                label = line.split(": ", 1)[1]
+                if label != "À vérifier sur la fiche officielle" and _semble_personne(label):
+                    errors.append("Nom potentiel ou coordinateur ambigu. Arrêt pour révision.")
+        if "## Objectifs et résultats" in lines:
+            bloc = lines[start + len(CORDIS):lines.index("## Objectifs et résultats")]
+            champs_fts = [line.split(": ", 1)[0] for line in bloc
+                          if any(line.startswith(name + ": ") and line[len(name) + 2:].strip()
+                                 for name in FTS)]
+            if champs_fts != FTS:
+                errors.append("Lignes FTS absentes ou dans le mauvais ordre.")
     if re.search(r"<[^>\n]+>", text):
         errors.append("Balise ou gabarit restant.")
     if "**" in text or "```" in text:

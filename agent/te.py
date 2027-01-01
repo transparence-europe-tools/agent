@@ -16,20 +16,30 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from pathlib import Path
 
+from contextlib import redirect_stdout
+
 if __package__:
+    from . import garde
+    from . import preuves
+    from . import mesures
     from .check_md import controler, controler_texte
+    from .vigilance import HORIZON, empreinte, lire_json, ratio, require_python, verifier_cordis
 else:
+    import garde
+    import preuves
+    import mesures
     from check_md import controler, controler_texte
+    from vigilance import HORIZON, empreinte, lire_json, ratio, require_python, verifier_cordis
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE.parents[1] / "te-data"
 CORDIS = "https://cordis.europa.eu/data/cordis-HORIZONprojects-csv.zip"
 FTS = "https://ec.europa.eu/budget/financial-transparency-system/download/{}_FTS_dataset_en.csv"
-SITE = "https://transparence-europe.eu"
+SITE = garde.SITE
 FIELDS = ("Commitment contracted amount (EUR) (A)", "Additional/Reduced amount (EUR) (B)",
           "Commitment total amount (EUR) (A+B)", "Commitment consumed amount (EUR)")
 LABELS = ("initial", "variation", "revise", "consomme")
-DEFAULT = {"pseudo": "", "email": "", "url": "", "mode": "local"}
+DEFAULT = {"pseudo": "", "email": "", "url": "", "mode": "local", "automatic": False}
 
 
 def require(condition, msg):
@@ -37,7 +47,17 @@ def require(condition, msg):
         raise ValueError(msg)
 
 
+def source_etat(path):
+    st = path.stat()
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def source_stable(path, avant):
+    require(avant == source_etat(path), "Export modifié pendant la lecture.")
+
+
 def digest(path):
+    require_python()
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
@@ -57,7 +77,7 @@ def dump(path, obj):
 
 
 def load(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    return lire_json(path.read_bytes())
 
 
 def identifier(value):
@@ -88,7 +108,7 @@ def eur(n):
     return ("−" if n < 0 else "") + f"{unit},{cents:02d} €"
 
 
-def rows(stream, sep, needed, match=None):
+def rows(stream, sep, needed, match=None, *, bornes=False):
     # Les textes libres des exports Horizon peuvent contenir des guillemets
     # non échappés. Ne jamais réparer silencieusement la ligne ciblée.
     reader = csv.reader(stream, delimiter=sep, strict=match is None)
@@ -96,41 +116,58 @@ def rows(stream, sep, needed, match=None):
     require(len(cols) == len(set(cols)) and set(needed) <= set(cols), "Colonnes absentes ou dupliquées. Vérifier le format de l'export.")
     if match is not None:
         index = cols.index(needed[0])
+    end = reader.line_num
     for row in reader:
+        start, end = end + 1, reader.line_num
         if not row:
             continue
         if match is not None and len(row) > index and row[index].strip() != match:
             continue
         require(len(row) == len(cols), "Colonnes incohérentes, ligne " + str(reader.line_num))
-        yield reader.line_num, dict(zip(cols, row))
+        yield ((start, end) if bornes else end), dict(zip(cols, row))
 
 
-def from_zip(archive, filename, needed, pid):
+def from_zip(archive, filename, needed, pid, *, regles=HORIZON, bom=None):
     hits = [n for n in archive.namelist() if n.split("/")[-1].lower() == filename]
     require(len(hits) == 1, filename + " absent ou ambigu.")
+    member = hits[0]
+    require(not member.startswith("/") and ".." not in member.split("/") and "\\" not in member,
+            "Chemin CSV non autorisé dans l’archive.")
     require(archive.getinfo(hits[0]).file_size <= 4_000_000_000, "Fichier décompressé trop grand.")
-    with archive.open(hits[0]) as src, io.TextIOWrapper(src, encoding="utf-8-sig", newline="") as stream:
-        yield from rows(stream, ";", needed, pid)
+    with archive.open(member) as src:
+        if bom is not None and src.peek(3).startswith(b"\xef\xbb\xbf"):
+            bom.append(filename)
+        with io.TextIOWrapper(src, encoding=regles.encodage, newline="") as stream:
+            yield from rows(stream, ";", needed, pid, bornes=True)
 
 
-def cordis(pid, path, limits):
+def cordis(pid, path, limits, *, regles=HORIZON):
+    regles.valider()
+    bom = []
     with zipfile.ZipFile(path) as z:
-        projects = [(n, r) for n, r in from_zip(z, "project.csv", ("id", "ecMaxContribution", "totalCost"), pid)
+        projects = [(n, r) for n, r in from_zip(z, "project.csv", ("id", "ecMaxContribution", "totalCost"), pid, regles=regles, bom=bom)
                     if r["id"].strip() == pid]
-        require(len(projects) == 1, "Convention absente ou ambiguë dans project.csv.")
-        line, p = projects[0]
-        ceiling, cost = amount(p["ecMaxContribution"]), amount(p["totalCost"])
+        mini, maxi = regles.cardinalite
+        require(mini <= len(projects) <= maxi and len(projects) == 1,
+                f"Convention absente ou ambiguë dans project.csv. Bornes {mini} à {maxi}.")
+        (first, line), p = projects[0]
+        ceiling = regles.montant(p["ecMaxContribution"], amount)
+        cost = regles.montant(p["totalCost"], amount)
         people = []
         unique = set()
         coordinators = []
-        for n, r in from_zip(z, "organization.csv", ("projectID", "netEcContribution"), pid):
+        for (debut, n), r in from_zip(z, "organization.csv", regles.partenaires, pid, regles=regles, bom=bom):
             if r["projectID"].strip() != pid:
                 continue
             key = r.get("organisationID") or r.get("organizationID") or r.get("id")
+            key = (key or "").strip()
             if not key or key in unique:
                 limits.add("Identifiant d'organisme manquant ou répété")
             unique.add(key)
-            people.append({"ligne": n, "net": amount(r["netEcContribution"])})
+            people.append({"ligne_debut": debut, "ligne": n,
+                           "cle": regles.prefixe + (empreinte(key) or "inconnue"),
+                           "libelle_sha256": empreinte(r.get("name") or r.get("shortName") or ""),
+                           "net": regles.montant(r["netEcContribution"], amount)})
             if r.get("role", "").strip().lower() == "coordinator":
                 coordinators.append(r.get("country", "").strip())
             if any(r.get(k, "").strip().lower() in ("true", "1", "yes") for k in ("endOfParticipation", "terminated")):
@@ -138,7 +175,7 @@ def cordis(pid, path, limits):
     net = sum(i["net"] for i in people) if people and all(i["net"] is not None for i in people) else None
     if ceiling is None or cost is None or net is None:
         limits.add("Données CORDIS incomplètes")
-    gap = None if ceiling is None or net is None else ceiling - net
+    gap = None if "ecart" not in regles.calculs or ceiling is None or net is None else ceiling - net
     if gap:
         limits.add("Écart interne CORDIS à expliquer")
     status = p.get("status", "").strip().upper()
@@ -159,7 +196,10 @@ def cordis(pid, path, limits):
         limits.add("Plusieurs coordinateurs à vérifier")
     country = (coordinators[0] if len(coordinators) == 1 else
                p.get("coordinatorCountries") or p.get("coordinatorCountry") or "")
-    return dict(plafond=ceiling, cout=cost, net=net, ecart=gap, ligne=line, organismes=people,
+    return dict(plafond=ceiling, cout=cost, net=net, ecart=gap, ligne_debut=first, ligne=line, organismes=people,
+                titre_sha256=empreinte(p.get("title", "")), fichiers_bom=bom,
+                ratio_centiemes=ratio(ceiling, cost) if cost and ceiling is not None else None,
+                part_unique=len(people) == 1, revision=regles.revision, question=regles.question,
                 statut=status, debut=dates[0], fin=dates[1],
                 pays=country if re.fullmatch("[A-Z]{2}", country) else "À vérifier")
 
@@ -171,6 +211,7 @@ def read_fts(pid, pairs, limits):
         require(sep and re.fullmatch("20[0-9]{2}", year) and year not in years, "FTS attendu une fois par année sous la forme 2025=fichier.csv.")
         years.add(year)
         path = Path(filename)
+        avant = source_etat(path)
         sources.append({"url": FTS.format(year), "sha256": digest(path), "annee": year})
         annual = {}
         with path.open(encoding="utf-8-sig", newline="") as file:
@@ -195,6 +236,7 @@ def read_fts(pid, pairs, limits):
                     limits.add("Conflit de montants pour une même référence FTS")
                 prev["lignes"].append([year, line])
                 annual[ref] = vals
+        source_stable(path, avant)
         per_year[year] = sorted(annual)
     if not refs:
         limits.add("Aucun rapprochement FTS exact")
@@ -207,11 +249,20 @@ def read_fts(pid, pairs, limits):
     return sources, dict(references=refs, par_annee=per_year, **totals)
 
 
+def provenance(instant):
+    return dict(date_extraction_utc=instant.isoformat(), origine_authentifiee=False)
+
+
 def analyse(pid, path, pairs, model, demo=False):
     identifier(pid)
     require(re.fullmatch(r"[\w./+: -]{1,60}", model) and model.strip(), "Nom de modèle invalide.")
     limits = set()
+    path = Path(path)
+    avant = source_etat(path)
     c = cordis(pid, path, limits)
+    verifier_cordis(c)
+    sha_cordis = digest(path)
+    source_stable(path, avant)
     files, f = read_fts(pid, pairs, limits)
     if c["plafond"] is not None and f["revise"] is not None and c["plafond"] != f["revise"]:
         limits.add("Engagement révisé et plafond à rapprocher")
@@ -219,19 +270,22 @@ def analyse(pid, path, pairs, model, demo=False):
         limits.add("Consommation à examiner")
     return dict(id=pid, format_version=1, date=date.today().isoformat(), modele=model, simulation=demo,
                 unite="centime EUR", cordis=c, fts=f, limites=sorted(limits),
-                sources=[dict(url=CORDIS, sha256=digest(path)), *files])
+                provenance=provenance(datetime.now(timezone.utc)),
+                sources=[dict(url=CORDIS, sha256=sha_cordis), *files])
 
 
 def render(obj):
     c, f, pid = obj["cordis"], obj["fts"], obj["id"]
     blocked = bool(obj["limites"])
-    missing = c["ecart"] is None
+    resultat = "Indéterminé" if c["ecart"] is None else ("Contesté" if c["ecart"] else "Calcul reproduit")
     years = ", ".join(f["par_annee"]) or "aucun"
     label = "SIMULATION — données fictives" if obj["simulation"] else "Vérification documentaire"
     scope = ". ".join(obj["limites"]) or "Concordance arithmétique sur les seuls exports fournis. Vérification documentaire requise."
     pct = "Indéterminée"
     if c["plafond"] and f["consomme"] is not None:
-        pct = str(round(Decimal(f["consomme"]) * 100 / c["plafond"], 2)).replace(".", ",") + " % du plafond"
+        centiemes = ratio(f["consomme"], c["plafond"], scale=10_000)
+        entier, fraction = divmod(abs(centiemes), 100)
+        pct = ("−" if centiemes < 0 else "") + f"{entier},{fraction:02d} % du plafond"
     if f["references"] and len(f["par_annee"]) == 1:
         detail = "Références distinctes retenues : " + str(len(f["references"])) + "."
     else:
@@ -246,7 +300,7 @@ def render(obj):
 - Date de vérification — {obj['date']}
 - Modèle — {obj['modele']}
 - Constat — Analyse simple
-- Résultat du calcul — {'Indéterminé' if missing else 'Calcul reproduit'}
+- Résultat du calcul — {resultat}
 - Signalement associé — Aucun
 - Pertinence — {'Données insuffisantes' if blocked else 'Impact à confirmer'}
 
@@ -274,12 +328,12 @@ Part payée: {pct}
 À compléter après lecture des objectifs, des livrables et des résultats. La date de fin ne prouve pas l'achèvement.
 
 ## Pertinence et limites
-[3] Fiche à vérifier. Distinguer plafond, engagements, consommation et paiement final. Vérifier conventions, avenants et couverture temporelle avant conclusion. Dates de consultation à renseigner par le relecteur.
+[1] Fiche à vérifier. Distinguer plafond, engagements, consommation et paiement final. Vérifier conventions, avenants et couverture temporelle avant conclusion. Dates de consultation à renseigner par le relecteur.
 
 ## Sources
-[1] {CORDIS}
+[1] https://cordis.europa.eu/project/id/{pid}/fr
 [2] {target or 'Non utilisée'}
-[3] https://cordis.europa.eu/project/id/{pid}/fr
+[3] Non utilisée
 """
 
 
@@ -292,10 +346,22 @@ def check_files(folder, pid):
     errors, count = controler_texte(md, text, pid)
     require(not errors, " • ".join(errors))
     orig = render(obj)
-    for line in orig.splitlines():
-        if line.startswith(("Plafond UE:", "Coût total:", "Convention:", "Engagement initial FTS:", "Variation FTS:",
-                            "Paiements FTS:", "Part payée:", "[1] Export", "[2] Export", "[1] https:", "[2] https:", "[3] https:")):
-            require(line in text.splitlines(), "Chiffre ou source modifié. Refaire l'analyse.")
+    # Les chiffres du bloc financier, les métadonnées et les sources viennent du moteur.
+    expected = orig.splitlines()
+    lines = text.splitlines()
+    for heading, end in (("", "## Conclusion"), ("## Financement et calcul", "## Objectifs et résultats"),
+                         ("## Sources", "")):
+        def segment(doc):
+            first = doc.index(heading) if heading else 0
+            last = doc.index(end) if end else len(doc)
+            return [line for line in doc[first:last] if not line.startswith("Coordinateur: ")]
+        require(segment(lines) == segment(expected), "Chiffre, statut ou source modifié. Refaire l’analyse.")
+    for line in lines:
+        if line not in expected:
+            prose = re.sub(r"\[[12]\]|(?i:consult\w* le )\d{4}-\d{2}-\d{2}", "", line)
+            require(not re.search(r"[\d€%]", prose), "Chiffre libre non justifié par le calcul.")
+    require("Une anomalie ne constitue pas une preuve de fraude." in text,
+            "Réserve indispensable absente.")
     require(not re.search(r"[\w.+-]+@[\w.-]+\.\w+|https?://(?!cordis\.europa\.eu/|ec\.europa\.eu/)", text),
             "Coordonnées ou lien externe dans le texte.")
     require(not obj["limites"], "Dossier bloqué • " + " • ".join(obj["limites"]))
@@ -337,12 +403,14 @@ def demo(folder, *, quiet=False):
 
 def settings():
     path = DATA / "settings.json"
-    return load(path) if path.exists() else dict(DEFAULT)
+    return {**DEFAULT, **load(path)} if path.exists() else dict(DEFAULT)
 
 
 def validate(cfg):
     require(cfg["mode"] in ("local", "assiste"), "Mode inconnu")
-    require(cfg["url"] in ("", SITE), "Domaine non autorisé dans cette version")
+    require(cfg["url"] in ("", *garde.ORIGINS), "Alerte : domaine non autorisé dans cette version")
+    require(type(cfg["automatic"]) is bool and (not cfg["automatic"] or cfg["mode"] == "assiste"),
+            "L’option automatique exige le mode assisté.")
     require(not cfg["email"] or re.fullmatch(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", cfg["email"]), "Adresse non valide")
     require(not cfg["pseudo"] or re.fullmatch(r"[\w.-]{2,40}", cfg["pseudo"]), "Pseudonyme non valide")
     if cfg["mode"] == "assiste":
@@ -355,8 +423,8 @@ def state(db, pid):
 
 
 def event(db, pid, status, mark="", ref=""):
-    db.execute("insert into events(pid,status,fingerprint,reference,instant) values(?,?,?,?,?)",
-               (pid, status, mark, ref, datetime.now(timezone.utc).isoformat()))
+    return db.execute("insert into events(pid,status,fingerprint,reference,instant) values(?,?,?,?,?)",
+                      (pid, status, mark, ref, datetime.now(timezone.utc).isoformat())).lastrowid
 
 
 def report(db, cfg):
@@ -380,25 +448,54 @@ def report(db, cfg):
 def workflow(db, args, cfg):
     if args.cmd == "report":
         return report(db, cfg)
+    if args.cmd == "start":
+        print("Session locale", mesures.start(db))
+        return
     pid = identifier(args.id)
+    if args.cmd == "tokens":
+        values = args.input, args.cached, args.output
+        if args.usage_file is not None:
+            path = args.usage_file
+            require(all(v is None for v in values) and path.is_file() and not path.is_symlink()
+                    and path.stat().st_size <= 1_000_000, "Utiliser une seule source de mesure locale.")
+            values = mesures.compteurs(load(path))
+        inserted = mesures.record_tokens(db, pid, args.usage_id, *values)
+        print("Mesure enregistrée" if inserted else "Mesure déjà enregistrée", pid)
+        return
     folder = DATA / pid
     require(not folder.is_symlink(), "Lien de dossier refusé")
     old, fingerprint = state(db, pid)
     if args.cmd == "state":
+        if old not in ("indéterminé", "non confirmé", "confirmé"):
+            preuves.check_duplicate(db, pid, DATA)
         print(pid, old)
         return
+    if args.cmd in ("decision", "analyse", "approve", "begin"):
+        preuves.check_duplicate(db, pid, DATA)
+    if args.cmd == "decision":
+        require(old not in ("indéterminé", "non confirmé", "confirmé"), "Dossier déjà traité ou tentative non confirmée.")
+        pos, kind = garde.decision(db, draw=True)
+        print(pid, "rang", pos, kind, "•", "relecture" if kind != "ordinaire" else "hors échantillon")
+        return
+    if args.cmd == "submitted":
+        require(old == "indéterminé", "Aucune tentative ouverte.")
+        event(db, pid, "non confirmé", fingerprint)
+        print(pid, "non confirmé • vérifier l’enregistrement, ne pas renvoyer.")
+        return
     if args.cmd == "confirm":
-        require(old == "indéterminé" and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.reference),
-                "Attente d'une contribution indéterminée et d'une référence observée.")
+        require(old == "non confirmé" and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.reference),
+                "Envoi déclaré et référence observée requis.")
         require(not db.execute("select 1 from events where reference=?", (args.reference,)).fetchone(), "Référence déjà utilisée.")
+        preuves.verify_receipt(db, pid, args.receipt, args.reference)
         event(db, pid, "confirmé", fingerprint, args.reference)
-        print("Confirmation déclarée", pid)
+        print("Accusé observé concordant", pid)
         return
     if args.cmd == "reconcile":
-        require(old == "indéterminé" and args.absent, "Vérification explicite de l'absence requise.")
+        require(old in ("indéterminé", "non confirmé") and args.absent, "Vérification explicite de l'absence requise.")
         event(db, pid, "absence vérifiée")
         print("Nouvelle validation nécessaire")
         return
+    version = load(DATA.parent / ".te-install.json")["version"]
     if args.cmd in ("check", "approve", "begin"):
         latest = db.execute(
             "select fingerprint from events where pid=? and status in ('brouillon','bloqué') "
@@ -406,35 +503,72 @@ def workflow(db, args, cfg):
         evidence = folder / (pid + ".json")
         require(latest and not evidence.is_symlink() and latest[0] == digest(evidence),
                 "Relevé absent ou modifié. Relancer l’analyse après sauvegarde.")
+        preuves.files(DATA, load(evidence), version, eur)
     if args.cmd == "check":
         _, _, length = check_files(folder, pid)
         print("Structure et chiffres contrôlés •", length, "caractères • relecture documentaire nécessaire")
         return
-    require(old not in ("indéterminé", "confirmé"), "Tentative incertaine ou dépôt déjà confirmé. Arrêt.")
+    require(old not in ("indéterminé", "non confirmé", "confirmé"), "Tentative incertaine ou dépôt déjà confirmé. Arrêt.")
     if args.cmd == "analyse":
         require(not any((folder / name).exists() for name in (pid + ".json", "TE-" + pid + ".md")) or args.replace,
                 "Dossier existant. Sauvegarder les annotations avant --replace.")
         obj = analyse(pid, args.cordis, args.fts, args.model)
+        if args.consulted_at is not None:
+            require(garde.timestamp(args.consulted_at) <= datetime.now(timezone.utc),
+                    "Date de consultation future.")
+        obj.update(version_kit=version, consultation=args.consulted_at)
+        preuves.files(DATA, obj, version, eur, write=atomic)
         folder.mkdir(exist_ok=True)
         md = folder / ("TE-" + pid + ".md")
         atomic(md, render(obj))
         dump(folder / (pid + ".json"), obj)
         event(db, pid, "bloqué" if obj["limites"] else "brouillon", digest(folder / (pid + ".json")))
+        if obj["limites"]:
+            for code in sorted({mesures.motif(reason) for reason in obj["limites"]}):
+                mesures.blocked(db, pid, "analyse", "analyse" if code == "autre" else code)
         print(md, "•", " • ".join(obj["limites"]) or "Relecture requise")
         return
     require(cfg["mode"] == "assiste", "Mode local uniquement.")
     require(old in ("brouillon", "validé", "absence vérifiée"), "Brouillon recevable requis.")
-    _, text, _ = check_files(folder, pid)
+    obj, text, _ = check_files(folder, pid)
     reviewed(text)
-    sha = hashlib.sha256((text + digest(folder / (pid + ".json")) + cfg["pseudo"] + cfg["url"]).encode()).hexdigest()
+    require(obj.get("consultation") and obj["consultation"][:10] in
+            re.findall(r"consult\w* le (\d{4}-\d{2}-\d{2})", text, re.I),
+            "Date et heure réelles de consultation requises.")
+    pos, kind = garde.decision(db)
+    payload = [text, digest(folder / (pid + ".json")), cfg["pseudo"], cfg["url"], cfg["automatic"], pos, kind]
+    sha = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
     if args.cmd == "approve":
         require(args.reviewed, "Relecture explicite requise")
+        garde.review(db, pid, pos, kind, sha, args.concordance)
+        if args.concordance == "non":
+            event(db, pid, "désaccord", sha)
+            mesures.blocked(db, pid, "approve", "relecture")
+            print("Désaccord enregistré. Nouvelle analyse requise.")
+            return
         event(db, pid, "validé", sha)
         print("Accord local enregistré pour cette version", pid)
     elif args.cmd == "begin":
-        require(old == "validé" and sha == fingerprint, "Validation absente ou obsolète")
-        event(db, pid, "indéterminé", sha)
-        print("Tentative ouverte, sans action réseau. Clic final réservé au propriétaire.", pid)
+        garde.page_url(args.page, cfg["url"])
+        if args.automatic:
+            require(not db.execute("select 1 from events where status in ('indéterminé','désaccord') and pid=?",
+                                   (pid,)).fetchone(), "Nouvelle tentative automatique interdite.")
+            require(cfg["automatic"] and kind == "ordinaire", "Relecture ou clic humain requis.")
+        else:
+            require(old == "validé" and sha == fingerprint, "Validation absente ou obsolète")
+        if kind != "ordinaire":
+            garde.verify_review(db, pid, pos, kind, sha)
+        md = folder / ("TE-" + pid + ".md")
+        require(args.form.is_file() and not args.form.samefile(md), "Capture indépendante du formulaire requise.")
+        form_sha = preuves.form_hash(args.form, text)
+        deadline = garde.reservation(args.reserved_at, datetime.now(timezone.utc), args.expires_at)
+        seq = event(db, pid, "indéterminé", sha)
+        db.execute("insert into attempts values (?,?,?,?,?,?,?)",
+                   (seq, pos, kind, int(args.automatic), cfg["url"], args.reserved_at, deadline.isoformat()))
+        db.execute("insert into envois(seq,markdown_sha256) values (?,?)", (seq, form_sha))
+        print("Empreinte du formulaire", form_sha)
+        print("Tentative ouverte, sans action réseau.", pid, "•", kind,
+              "• clic", "automatique autorisé" if args.automatic else "humain", "avant", deadline.isoformat())
 
 
 def main():
@@ -444,37 +578,83 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name in ("status", "demo", "report"):
         sub.add_parser(name)
+    sub.add_parser("selftest")
+    sub.add_parser("start")
+    tokens = sub.add_parser("tokens")
+    tokens.add_argument("id")
+    tokens.add_argument("--usage-id", required=True)
+    tokens.add_argument("--usage-file", type=Path)
+    for name in ("input", "cached", "output"):
+        tokens.add_argument("--" + name, type=int)
+    compare = sub.add_parser("compare")
+    compare.add_argument("fichiers", nargs=2, type=Path)
+    compare.add_argument("--strict", action="store_true")
     cfg = sub.add_parser("config")
     for key in ("email", "pseudo", "url"):
         cfg.add_argument("--" + key)
     cfg.add_argument("--mode", choices=["local", "assiste"])
-    for name in ("analyse", "check", "approve", "begin", "confirm", "reconcile", "state"):
+    cfg.add_argument("--automatic", action=argparse.BooleanOptionalAction, default=None)
+    for name in ("decision", "analyse", "check", "approve", "begin", "submitted", "confirm", "reconcile", "state"):
         p = sub.add_parser(name)
         p.add_argument("id")
         if name == "analyse":
+            p.add_argument("--consulted-at", help="Consultation de la fiche CORDIS avec heure et fuseau")
             p.add_argument("--cordis", required=True, type=Path)
             p.add_argument("--fts", action="append", default=[], metavar="ANNEE=CSV")
             p.add_argument("--model", default="Non précisé")
             p.add_argument("--replace", action="store_true")
         if name == "approve":
             p.add_argument("--reviewed", action="store_true", required=True)
+            p.add_argument("--concordance", choices=["oui", "non"])
+        if name == "begin":
+            p.add_argument("--form", type=Path, required=True)
+            p.add_argument("--page", required=True)
+            p.add_argument("--reserved-at", required=True)
+            p.add_argument("--expires-at")
+            p.add_argument("--automatic", action="store_true")
         if name == "reconcile":
             p.add_argument("--absent", action="store_true", required=True)
         if name == "confirm":
+            p.add_argument("--receipt", type=Path, required=True)
             p.add_argument("--reference", required=True)
     args = parser.parse_args()
     require(HERE.parent.name == "skills" and HERE.parents[1].name == "te-citoyen" and (DATA.parent / ".te-install.json").is_file(),
             "Utilisez la copie installée dans le profil te-citoyen.")
     require(not (DATA / "settings.json").is_symlink(), "Lien de préférences refusé")
     require(DATA.is_dir() and not DATA.is_symlink(), "Dossier de données non disponible")
+    # Même une invocation directe du moteur passe par la batterie embarquée.
+    try:
+        import preflight
+        preflight.run()
+    except (ImportError, SyntaxError, AttributeError) as exc:
+        raise ValueError("Prévol indisponible. Vérifiez l’installation.") from exc
+    if args.cmd == "selftest":
+        print("Prévol réussi • 39 bancs locaux")
+        return
+    if args.cmd == "compare":
+        from vigilance import comparer
+        documents = []
+        for path in args.fichiers:
+            require(path.is_file() and not path.is_symlink(), "Relevé local requis.")
+            doc = lire_json(path.read_bytes())
+            require(isinstance(doc, dict) and "cordis" in doc and "id" in doc, "Relevé incompatible.")
+            verifier_cordis(doc["cordis"])
+            documents.append(doc)
+        require(documents[0]["id"] == documents[1]["id"], "Dossiers distincts.")
+        paths = comparer(*documents, strict=args.strict)
+        require(not paths, f"{len(paths)} différence(s) à examiner.")
+        print("Relevés concordants", "• mode strict" if args.strict else "• hors horodatage d’extraction")
+        return
     if args.cmd == "demo":
         require(not (DATA / "simulation").is_symlink(), "Lien de simulation refusé")
         return demo(DATA / "simulation")
     conf = settings()
     if args.cmd == "config":
         if args.url is not None:
-            args.url = args.url.strip().rstrip("/")
+            args.url = args.url.removesuffix("/")
         conf.update({k: getattr(args, k) for k in DEFAULT if getattr(args, k) is not None})
+        if args.mode == "local" and args.automatic is None:
+            conf["automatic"] = False
         validate(conf)
         dump(DATA / "settings.json", conf)
         print("Préférences locales enregistrées")
@@ -482,7 +662,7 @@ def main():
     validate(conf)
     if args.cmd == "status":
         print("Mode", conf["mode"], "• site", conf["url"] or "désactivé", "• pseudo configuré", bool(conf["pseudo"]),
-              "• brouillon de courriel", bool(conf["email"]))
+              "• brouillon de courriel", bool(conf["email"]), "• automatique", conf["automatic"])
         return
     require(not (DATA / "journal.db").is_symlink(), "Lien de journal refusé")
     db = sqlite3.connect(DATA / "journal.db", timeout=3)
@@ -490,12 +670,39 @@ def main():
         with db:
             db.execute("create table if not exists events(seq integer primary key,pid text,status text,fingerprint text,reference text,instant text)")
             db.execute("begin immediate")
-            workflow(db, args, conf)
+            garde.init(db)
+            preuves.init(db)
+            mesures.init(db)
+            output = io.StringIO()
+            failure = None
+            db.execute("savepoint action")
+            try:
+                with redirect_stdout(output):
+                    workflow(db, args, conf)
+            except (ValueError, OSError, KeyError, TypeError, InvalidOperation, zipfile.BadZipFile, csv.Error) as exc:
+                db.execute("rollback to action")
+                if args.cmd not in mesures.ACTIONS or not re.fullmatch("[0-9]{5,12}", args.id):
+                    raise
+                mesures.blocked(db, args.id, args.cmd, mesures.motif(exc))
+                failure = exc
+            db.execute("release action")
+        # Ne jamais annuler une tentative durable à cause d’un échec d’export.
+        try:
+            with db:
+                db.execute("begin immediate")
+                mesures.export(db, DATA)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            raise ValueError("Export interrompu. Vérifier le journal avec report avant toute reprise. "
+                             "Ne pas cliquer ni répéter une tentative.") from exc
+        if failure is not None:
+            raise failure
+        print(output.getvalue(), end="")
     finally:
         db.close()
 
 
 if __name__ == "__main__":
+    sys.modules["te"] = sys.modules[__name__]
     try:
         main()
     except (ValueError, OSError, KeyError, TypeError, InvalidOperation, zipfile.BadZipFile, csv.Error, sqlite3.Error) as exc:

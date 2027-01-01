@@ -24,7 +24,7 @@ def fail_if(flag, message):
 def hashes(folder):
     result = {}
     for item in sorted(folder.rglob("*")):
-        fail_if(item.is_symlink(), "Lien dans le code géré : " + item.name)
+        fail_if(item.is_symlink() or getattr(item, "is_junction", lambda: False)(), "Lien dans le code géré : " + item.name)
         if item.is_file() and "__pycache__" not in item.parts and item.name != ".DS_Store":
             result[item.relative_to(folder).as_posix()] = hashlib.sha256(item.read_bytes()).hexdigest()
     return result
@@ -38,7 +38,8 @@ def snapshot(profile):
 
 def safe(profile):
     for name in ("skills", SKILL, "SOUL.md", STAMP, "browser", "config.yaml", "te-data"):
-        fail_if((profile / name).is_symlink(), "Lien refusé : " + name)
+        path = profile / name
+        fail_if(path.is_symlink() or getattr(path, "is_junction", lambda: False)(), "Lien refusé : " + name)
 
 
 def check(profile):
@@ -54,7 +55,7 @@ def check(profile):
 def populate(stage, profile):
     target = stage / SKILL
     expected = hashes(ROOT / "agent")
-    shutil.copytree(ROOT / "agent", target, ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
+    shutil.copytree(ROOT / "agent", target, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
     fail_if(hashes(target) != expected, "Copie incomplète")
     soul = (ROOT / "SOUL.md").read_text(encoding="utf-8")
     (stage / "SOUL.md").write_text(soul.replace("{{SKILL}}", str(profile / SKILL)), encoding="utf-8")
@@ -74,7 +75,7 @@ def main():
     install(home / ".hermes", check_only=args.check, update=args.update)
 
 
-def install(base, *, check_only=False, update=False, probe=None):
+def install(base, *, check_only=False, update=False, probe=None, migrate_from=None):
     """Point commun au plugin Desktop et à l'outil de maintenance."""
     fail_if(sys.version_info < (3, 11), "Python 3.11 minimum")
     fail_if(not base.is_absolute(), "Racine Hermès non absolue")
@@ -84,6 +85,10 @@ def install(base, *, check_only=False, update=False, probe=None):
     fail_if(any(c in str(home) for c in ("\r", "\n")), "Chemin non pris en charge")
     for path in (base, profiles, dest):
         fail_if(path.is_symlink() or getattr(path, "is_junction", lambda: False)(), "Lien non pris en charge : " + str(path))
+    if migrate_from is not None:
+        fail_if(check_only or update or probe is None, "Migration incorrecte")
+        update = check(dest).get("version") == migrate_from
+        check_only = not update
     if check_only:
         fail_if(not dest.is_dir(), "Profil absent")
         info = check(dest)
@@ -126,6 +131,8 @@ def install(base, *, check_only=False, update=False, probe=None):
             fail_if(dest.exists() or dest.is_symlink(), "Profil apparu pendant l’installation")
             stage.rename(dest)
         else:
+            if probe is not None:
+                probe(stage / "te-data" / "simulation")
             backup = Path(tempfile.mkdtemp(prefix=".te-backup-", dir=profiles))
             (backup / "skills").mkdir()
             moved = []
@@ -141,9 +148,10 @@ def install(base, *, check_only=False, update=False, probe=None):
                         (dest / name).rename(stage / name)
                     (backup / name).rename(dest / name)
                 raise
-            print("Ancien code conservé dans", backup)
+            if probe is None:
+                print("Ancien code conservé dans", backup)
     if probe is not None:
-        return
+        return update
     print("Profil prêt", dest, "•", VERSION)
     print("Choix du modèle : hermes -p te-citoyen model")
     print("Démarrage : hermes -p te-citoyen")

@@ -26,7 +26,7 @@ Choisir dans Hermès un modèle compatible avec les fichiers, le terminal et, po
 
 Demander une démonstration locale. Vérifier que le modèle trouve la compétence, appelle les outils, distingue plafond, engagement et consommation, annonce ses incertitudes et reste hors plateforme. Répéter avec un autre fournisseur avant d’annoncer sa compatibilité. Si un outil manque, l’agent doit signaler la limite et rester en mode local.
 
-Fermer le profil et sa passerelle. Suivre la [mise à jour](technique.md#mettre-à-jour). Retrouver le modèle, le journal, le pseudonyme de test et le navigateur dédié. Vérifier à nouveau la simulation.
+Fermer le profil et sa passerelle. Suivre la [mise à jour](../README.md#mettre-à-jour). Retrouver le modèle, le journal, le pseudonyme de test et le navigateur dédié. Vérifier à nouveau la simulation.
 
 ## 3. Vérifications et incidents simulés
 

@@ -17,21 +17,30 @@ def removed(base):
     return marker.exists() or marker.is_symlink()
 
 
+def probe(folder):
+    """Exécuter les contrôles et la simulation dans un dossier temporaire."""
+    from .agent import preflight, te
+    preflight.run()
+    te.demo(folder, quiet=True)
+
+
 def prepare(home, state, preferences):
     base = base_for(home)
     dest = base / "profiles" / NAME
     if removed(base):
         return
     if dest.exists() or dest.is_symlink():
-        # Relancer Hermès ou installer le plugin sur un second profil ne remplace rien.
-        install(base, check_only=True)
+        # Migration limitée à la génération précédente créée par ce plugin.
+        # Les préférences et les dossiers de travail ne font pas partie de la migration.
         if not state.get("created"):
+            install(base, check_only=True)
+            return
+        if install(base, migrate_from="0.2.0", probe=probe):
             return
     else:
         if state.get("created"):
             return  # Respecter la suppression ou le déplacement du profil.
-        from .agent.te import demo
-        install(base, probe=lambda folder: demo(folder, quiet=True))
+        install(base, probe=probe)
         state.set("created", True)
     sync_preferences(dest, state, preferences)
 
@@ -49,14 +58,16 @@ def sync_preferences(dest, state, preferences):
     updated = dict(current)
     managed = set(state.get("managed_fields", []))
     for key, field in (("pseudo", "pseudo"), ("email", "email_bilan")):
-        value = preferences.get(field, "")
+        value = preferences.get(field)
+        if value is None:
+            continue
         if not isinstance(value, str):
             raise ValueError("Préférence invalide.")
         value = value.strip()
         if value or key in managed:
             updated[key] = value
             managed.add(key)
-    validate(updated)
+    validate({**DEFAULT, **updated})
     if updated != current:
         dump(path, updated)
     if sorted(managed) != state.get("managed_fields", []):
