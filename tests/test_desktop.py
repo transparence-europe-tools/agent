@@ -203,3 +203,33 @@ class Desktop(unittest.TestCase):
             self.activate()
         self.assertEqual(soul.read_text(), "édition locale")
         self.assertEqual(old, self.stamp.read_bytes())
+
+    def test_migration_rc2_adresse_locale(self):
+        self.previous("0.3.0-rc2")
+        cfg = json.loads(self.settings.read_text())
+        address = "test" + chr(64) + "example.invalid"
+        cfg.update(automatic=False, mode="local", url="", email=address)
+        self.settings.write_text(json.dumps(cfg))
+        before = self.settings.read_bytes()
+        self.activate()
+        self.activate()
+        self.assertEqual(self.settings.read_bytes(), before)
+        self.assertNotIn(address, desktop.status_text(self.base))
+        self.assertIn("installé", desktop.status_text(self.base))
+        self.assertEqual(json.loads(self.stamp.read_text())["version"],
+                         importlib.import_module("te_test.install").VERSION)
+
+    def test_anciens_reglages_incompatibles_signales_sans_ecriture(self):
+        self.previous("0.3.0-rc2")
+        cfg = json.loads(self.settings.read_text())
+        for url, automatic in (("https://exemple.invalid", False), (cfg["url"], True)):
+            with self.subTest(automatic=automatic):
+                cfg.update(automatic=automatic, mode="assiste", url=url)
+                self.settings.write_text(json.dumps(cfg))
+                before = self.settings.read_bytes()
+                self.activate()
+                self.activate(pseudo="Benevole")
+                status = desktop.status_text(self.base)
+                self.assertIn("Mission bloquée", status)
+                self.assertNotIn(url, status)
+                self.assertEqual(self.settings.read_bytes(), before)

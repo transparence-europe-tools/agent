@@ -35,7 +35,7 @@ def prepare(home, state, preferences):
         if not state.get("created"):
             install(base, check_only=True)
             return
-        if install(base, migrate_from=("0.2.0", "0.3.0-rc1"), probe=probe):
+        if install(base, migrate_from=("0.2.0", "0.3.0-rc1", "0.3.0-rc2"), probe=probe):
             return
     else:
         if state.get("created"):
@@ -45,9 +45,8 @@ def prepare(home, state, preferences):
     sync_preferences(dest, state, preferences)
 
 
-def sync_preferences(dest, state, preferences):
-    """Seul le plugin créateur gère les champs saisis dans ses réglages."""
-    from .agent.te import DEFAULT, dump, load, validate
+def local_settings(dest):
+    from .agent.te import DEFAULT, SITE, load
 
     data = dest / "te-data"
     path = data / "settings.json"
@@ -55,6 +54,19 @@ def sync_preferences(dest, state, preferences):
             or getattr(data, "is_junction", lambda: False)()):
         raise ValueError("Dossier de préférences incorrect.")
     current = load(path) if path.exists() else dict(DEFAULT)
+    # Les anciennes autorisations ne sont ni appliquées ni réécrites.
+    incompatible = (current.get("automatic", False) is not False
+                    or current.get("url", "") not in ("", SITE))
+    return path, current, incompatible
+
+
+def sync_preferences(dest, state, preferences):
+    """Seul le plugin créateur gère les champs saisis dans ses réglages."""
+    from .agent.te import DEFAULT, dump, validate
+
+    path, current, incompatible = local_settings(dest)
+    if incompatible:
+        return
     updated = dict(current)
     managed = set(state.get("managed_fields", []))
     for key, field in (("pseudo", "pseudo"), ("email", "email_bilan")):
@@ -83,5 +95,13 @@ def status_text(home):
         install(base, check_only=True)
     except (OSError, ValueError, KeyError, TypeError):
         return "Le profil te-citoyen existe déjà et diffère du kit. Aucun fichier remplacé."
+    try:
+        _, _, incompatible = local_settings(dest)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return "Réglages illisibles. Ne lancez pas de mission avant vérification."
+    if incompatible:
+        return ("Mission bloquée. L’ancienne adresse ou l’autorisation de dépôt automatique "
+                "est incompatible avec cette version. Vos réglages sont conservés. "
+                "Consultez la rubrique « Mettre à jour » du guide avant de reprendre.")
     return ("Le profil te-citoyen est installé. Sélectionnez-le dans Hermès, "
             "choisissez votre modèle et demandez la démonstration locale.")

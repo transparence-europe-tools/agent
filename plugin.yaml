@@ -1,5 +1,5 @@
 name: te-benevoles
-version: "0.3.0-rc2"
+version: "0.4.0-rc1"
 description: "Transparence Europe • À l’activation, crée le profil local te-citoyen et vérifie un dossier fictif. Aucun dépôt ni envoi automatique."
 author: "Transparence Europe Tools"
 provides_commands:

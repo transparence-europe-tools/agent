@@ -1,5 +1,14 @@
 # Historique
 
+## 0.4.0-rc1
+
+- Importer une mission texte ou Markdown depuis la vue agent officielle. Réserver et déposer restent deux actions humaines.
+- Rapprocher les arrondis plausibles par référence FTS avec un résidu signé, en préservant les autres blocages.
+- Vérifier les renvois chiffrés, les sources, leur date, leur version et la confiance justifiée.
+- Produire les deux ordres de lecture, recalculer les variations et comparer les signalements après une analyse indépendante.
+- Utiliser le lanceur local compatible Python 3.11 et versions ultérieures.
+- Conserver le parcours d’installation Desktop et reconnaître les profils 0.3.0-rc2. Les réglages incompatibles bloquent les missions sans être modifiés.
+
 ## 0.3.0-rc2
 
 - Sur macOS et Linux, le lanceur choisit un Python compatible avant le prévol. Il ne télécharge rien et s’arrête si aucun interpréteur compatible n’est disponible.

@@ -71,7 +71,7 @@ class Garde(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     garde.page_url(origin + suffix, origin)
         with self.assertRaises(ValueError):
-            garde.page_url(garde.TRANSITION, garde.SITE)
+            garde.page_url("https://ancienne.invalid", garde.SITE)
 
     def test_nom_de_competence_unique_et_option_explicite(self):
         skills = list((ROOT / "agent").rglob("SKILL.md"))

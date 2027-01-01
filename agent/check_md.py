@@ -7,8 +7,12 @@ import sys
 from pathlib import Path
 
 if __package__:
+    from .mission import IDENT, classement
+    from .rapports import ORDRE, LECTURE, reordonner
     from .privacy import _semble_personne, normaliser, possible_name
 else:
+    from mission import IDENT, classement
+    from rapports import ORDRE, LECTURE, reordonner
     from privacy import _semble_personne, normaliser, possible_name
 
 MAX_CHARS = 3800
@@ -47,29 +51,68 @@ URL_FTS = re.compile(
     r"https://ec\.europa\.eu/budget/financial-transparency-system/download/20[0-9]{2}_FTS_dataset_en\.csv")
 
 
-def verifier_sources(lines, pid, errors):
+def verifier_sources(lines, pid, errors, imposees=(), avis=None):
     start = lines.index("## Sources")
     src = [line for line in lines[start + 1:] if line.strip()]
     if len(src) != 3:
         errors.append("Trois lignes de sources attendues.")
         return
-    if src[0] != f"[1] https://cordis.europa.eu/project/id/{pid}/fr":
-        errors.append("Source 1 incorrecte. Fiche CORDIS du projet exigée.")
-    used = {"1"}
-    if src[1] != "[2] Non utilisée":
-        if not src[1].startswith("[2] ") or not URL_FTS.fullmatch(src[1][4:]):
-            errors.append("Source 2 incorrecte. Export annuel FTS officiel exigé.")
-        else:
-            used.add("2")
-    if src[2] != "[3] Non utilisée":
-        errors.append("Source 3 non autorisée.")
-    body = normaliser("\n".join(lines[:start])).replace("\\", "")
-    # Le corps v6 est du texte simple avec des renvois numériques seulement.
+    used = set()
+    urls = set()
+    before = lines[:start]
+    body = normaliser("\n".join(before)).replace("\\", "")
     if LIEN_HORS_SOURCES.search(body) or re.search(r"[\[\]]", re.sub(r"\[[123]\]", "", body)):
         errors.append("Lien, adresse ou renvoi non autorisé dans le texte.")
-    refs = set(re.findall(r"\[([123])\]", body))
-    if refs != used:
+    for num, line in enumerate(src, 1):
+        if num > 1 and line == f"[{num}] Non utilisée":
+            continue
+        if not line.startswith(f"[{num}] "):
+            errors.append("Numérotation de source incorrecte.")
+            continue
+        url = line[4:]
+        try:
+            cat = classement(url, imposees)
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+        if cat == "relecture humaine" and avis is not None:
+            avis.append(f"Source [{num}] à soumettre à la relecture humaine.")
+        if url in urls:
+            errors.append("Sources dupliquées.")
+        urls.add(url)
+        if url.startswith("https://cordis.europa.eu/project/id/") and not re.fullmatch(
+                rf"https://cordis\.europa\.eu/project/id/{re.escape(pid)}(?:/[a-z]{{2}})?", url):
+            errors.append("Fiche CORDIS incohérente.")
+        if ("_FTS_dataset_en.csv" in url and url.startswith("https://ec.europa.eu/")
+                and not URL_FTS.fullmatch(url)):
+            errors.append("Adresse d’export FTS incorrecte.")
+        used.add(str(num))
+        meta = [v for v in before if v.startswith(f"[{num}] Nature : ")]
+        if f"[{num}] Inaccessible. Aucune donnée retenue." in before:
+            if num == 1 or meta or sum(x.count(f"[{num}]") for x in before) != 1:
+                errors.append("Source inaccessible utilisée comme preuve.")
+            continue
+        match = re.fullmatch(r"\[\d\] Nature : \S.{1,100}\. Version : \S.{0,110}\. "
+                             r"Consulté le (\d{4}-\d\d-\d\d)\.", meta[0]) if len(meta) == 1 else None
+        if not match or not valid_date(match[1]) or match[1] > datetime.date.today().isoformat():
+            errors.append(f"Source [{num}] sans nature, version et date réelle valide.")
+    if set(re.findall(r"\[([123])\]", body)) != used:
         errors.append("Les renvois doivent correspondre aux sources utilisées.")
+
+
+def provenance_chiffres(lines, errors, cordis):
+    # Les huit valeurs CORDIS et les quatre lignes FTS doivent rester seules.
+    # Le renvoi du bloc suit immédiatement les valeurs, comme l’exige le site.
+    for i, line in enumerate(lines):
+        if not re.search(r"\d", line) or re.search(r"\[[123]\]", line):
+            continue
+        bloc = next((b for b in (CORDIS, FTS) if cordis and line.startswith(
+            tuple(k + ": " for k in b))), None)
+        if bloc:
+            fin = i + len(bloc) - bloc.index(line.split(": ", 1)[0])
+            if fin < len(lines) and re.match(r"\[[123]\](?:, \[[123]\]){0,2} ", lines[fin]):
+                continue
+        errors.append("Chiffre sans renvoi à une source.")
 
 
 def texte_pour_noms(lines):
@@ -98,13 +141,20 @@ def projet_depuis_nom(path):
     return m.group(1) if m else None
 
 
-def controler(path, projet=None):
+def controler(path, projet=None, **options):
     path = Path(path)
-    return controler_texte(path, path.read_text(encoding="utf-8"), projet)
+    return controler_texte(path, path.read_bytes().decode("utf-8-sig"), projet, **options)
 
 
-def controler_texte(path, text, projet=None):
+def controler_texte(path, text, projet=None, *, imposees=(), avis=None, lecture=False):
     errors = []
+    if len(text.encode()) > 16_384:
+        errors.append("Fichier au-delà de la limite d’import.")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if lecture:
+        if [l[3:] for l in text.splitlines() if l.startswith("## ")] != list(LECTURE):
+            return ["Ordre de la version de lecture invalide."], len(text)
+        text = reordonner(text, ORDRE)
     lines = text.splitlines()
     pid = projet or projet_depuis_nom(path)
     if not pid:
@@ -112,17 +162,21 @@ def controler_texte(path, text, projet=None):
         pid = ""
     elif path.name != f"TE-{pid}.md":
         errors.append(f"Nom attendu : TE-{pid}.md.")
-    if not re.fullmatch(r"[0-9]{5,12}", pid):
+    if not re.fullmatch(IDENT, pid) or len(pid) > 80:
         errors.append("Identifiant de projet incorrect.")
-    n = len(text)
+    n = len(text.encode("utf-16-le")) // 2
     if n > MAX_CHARS:
         errors.append(f"{n} caractères ; maximum {MAX_CHARS}.")
+    if "\ufffd" in text or "\x00" in text:
+        errors.append("Encodage du rapport invalide.")
     if not lines or not lines[0].startswith("# "):
         errors.append("Le titre doit commencer par « # ».")
     elif pid and not lines[0].startswith(f"# {pid} — "):
         errors.append("Titre ou identifiant incorrect.")
     positions, valeurs = [], {}
-    for label in CHAMPS + CORDIS + FTS:
+    cordis = any(l.startswith("Convention:") for l in lines) or any(
+        "https://cordis.europa.eu/" in l for l in lines) and pid.isdecimal()
+    for label in CHAMPS + (CORDIS + FTS if cordis else []):
         pattern = r"(?m)^[^\w\n]*" + re.escape(label) + r"\s*(?=[:—])"
         if len(re.findall(pattern, text, re.I)) != 1:
             errors.append(f"Champ absent ou répété : {label}.")
@@ -135,7 +189,8 @@ def controler_texte(path, text, projet=None):
             valeurs[label] = found[0][1].split(" — ", 1)[1]
     if positions and positions != sorted(positions):
         errors.append("Ordre des champs incorrect.")
-    if "Date de vérification" in valeurs and not valid_date(valeurs["Date de vérification"]):
+    if "Date de vérification" in valeurs and (not valid_date(valeurs["Date de vérification"])
+            or valeurs["Date de vérification"] > datetime.date.today().isoformat()):
         errors.append("Date de vérification invalide.")
     if "Modèle" in valeurs and (not valeurs["Modèle"].strip() or len(valeurs["Modèle"]) > 60):
         errors.append("Modèle vide ou trop long.")
@@ -152,9 +207,22 @@ def controler_texte(path, text, projet=None):
     headings = [l for l in lines if l.startswith("##")]
     if headings != RUBRIQUES:
         errors.append("Les cinq rubriques sont absentes, répétées ou dans le mauvais ordre.")
+    if flag != "Aucun" and valeurs.get("Constat") not in ("Contre-expertise concordante", "Expliquée ou écartée"):
+        errors.append("Signalement incompatible avec le constat.")
+    if headings == RUBRIQUES:
+        indices = [lines.index(h) for h in headings]
+        if [l for l in lines[1:indices[0]] if l.strip()] != [
+                f"- {key} — {valeurs.get(key, '')}" for key in CHAMPS]:
+            errors.append("En-tête non conforme.")
+        if any(not "".join(lines[a+1:b]).strip() for a, b in zip(indices, indices[1:])):
+            errors.append("Rubrique vide.")
+        conclusion = " ".join(lines[indices[0]+1:indices[1]])
+        if not re.search(r"Confiance : (Élevé|Moyen|Faible), car \S.{8,}", conclusion):
+            errors.append("Degré de confiance absent ou injustifié.")
+        provenance_chiffres(lines[indices[0]+1:indices[-1]], errors, cordis)
     if "## Sources" in lines:
-        verifier_sources(lines, pid, errors)
-    if "## Financement et calcul" in lines:
+        verifier_sources(lines, pid, errors, imposees, avis)
+    if cordis and "## Financement et calcul" in lines:
         start = lines.index("## Financement et calcul") + 1
         while start < len(lines) and not lines[start].strip():
             start += 1
@@ -166,7 +234,7 @@ def controler_texte(path, text, projet=None):
                 errors.append("La convention ne correspond pas au projet.")
             elif name == "Coordinateur":
                 label = line.split(": ", 1)[1]
-                if label != "À vérifier sur la fiche officielle" and _semble_personne(label):
+                if label not in ("À vérifier sur la fiche officielle", "Non disponible") and _semble_personne(label):
                     errors.append("Nom potentiel ou coordinateur ambigu. Arrêt pour révision.")
         if "## Objectifs et résultats" in lines:
             bloc = lines[start + len(CORDIS):lines.index("## Objectifs et résultats")]
@@ -183,7 +251,9 @@ def controler_texte(path, text, projet=None):
         errors.append("Puce ou tableau non autorisé.")
     if "•" in text:
         errors.append("Puce • non autorisée.")
-    if possible_name(texte_pour_noms(lines)):
+    if any(l.startswith("#") and l not in RUBRIQUES for l in lines[1:]):
+        errors.append("Titre supplémentaire interdit.")
+    if possible_name(texte_pour_noms(lines[:lines.index("## Sources")] if "## Sources" in lines else lines)):
         errors.append("Nom potentiel ou libellé ambigu. Arrêt pour révision.")
     return errors, n
 
@@ -194,8 +264,11 @@ def main(argv=None):
     ap.add_argument("--project")
     args = ap.parse_args(argv)
     try:
-        errors, n = controler(args.file, args.project)
-    except OSError as e:
+        avis = []
+        errors, n = controler(args.file, args.project, avis=avis)
+        for note in avis:
+            print("Relecture", note)
+    except (OSError, ValueError) as e:
         print(f"Erreur : {e}", file=sys.stderr)
         return 2
     print(f"Longueur : {n} caractères.")

@@ -25,42 +25,43 @@ Dans `~/.hermes/profiles/te-citoyen/te-data/ID/`, lire `ID.json` et compléter `
 - Ne jamais nommer une personne physique. Une suite de majuscules peut produire une alerte, même pour une vraie organisation. En cas d’ambiguïté, suspendre la contribution. Ne pas contourner le filtre en changeant la casse.
 - Lancer `python3 kit.py check ID`. Ce contrôle vérifie la structure, les limites techniques, l’intégrité du relevé et certaines lignes de calcul. Il ne certifie ni la consultation des sources ni le contenu scientifique du texte.
 
-## Préparer une contribution
+## Lire une mission
 
-Le profil démarre en local. Vérifier les règles et les autorisations de la plateforme avant tout usage assisté. Configurer son pseudonyme et l’origine exacte dans le profil du bénévole.
+Le bénévole réserve et dépose dans le même navigateur. Il dispose au plus de 30 minutes. L’agent produit un fichier et s’arrête. L’option de dépôt automatique est désactivée. Si une ancienne configuration l’activait, le propriétaire peut rétablir un fonctionnement local avec `python3 kit.py config --mode local --no-automatic --url https://transparence-europe.eu`. Aucune configuration n’est changée en silence.
+
+Dans Hermès, joindre le fichier ou coller le texte à la compétence. Les exemples ci-dessous permettent de reproduire le parcours hors ligne en ligne de commande. Les chemins sont locaux. Ne jamais passer le contenu d’une mission en tant que commande.
 
 ```sh
-python3 kit.py config --mode assiste --pseudo MonPseudo --url https://transparence-europe.eu
-python3 kit.py status
-python3 kit.py state 990000123
-python3 kit.py decision 990000123
+python3 kit.py site
+python3 kit.py mission tests/fixtures/ouvrage.md
+python3 kit.py mission tests/fixtures/convention.txt
+python3 kit.py rapport tests/fixtures/ouvrage.md --pieces tests/fixtures/pieces.json
 ```
 
-La seule autre origine admise pendant la migration est `https://transparence-europe.encouragingskylark16.chatgpt.site`. Ne jamais suivre automatiquement une redirection entre les deux. Le navigateur doit vérifier l’adresse affichée après chaque changement. Aucune commande du kit ne réserve ni ne contacte un serveur.
+`mission -` lit le texte sur l’entrée standard. Ajouter `--id` pour préciser une référence manquante après vérification. Les identifiants gardent les tirets et zéros initiaux. La fonction locale `mission.lire` distingue les données annoncées et les consignes inertes. Le résumé de la commande limite l’exposition de texte libre. Les champs absents restent à confirmer. Le moteur n’exécute pas la page. `site URL1 URL2` contrôle les origines déclarées y compris celles des redirections intermédiaires. Il ne suit aucun lien.
 
-1. Vérifier la disponibilité et l’absence de doublon sur la fiche. Demander l’accord du propriétaire pour la réservation. Relever son heure réelle avec fuseau. La commande `decision` enregistre le tirage avant la première tentative du bloc. Les trois premiers dossiers confirmés exigent une relecture. Ensuite un rang est tiré uniformément par bloc de dix confirmations. Un arrêt, un refus et une nouvelle consultation du rang ne font pas avancer le compteur. Le journal SQLite conserve les tirages, les relectures et les tentatives dans `draws`, `reviews` et `attempts`.
-2. Le propriétaire relit le dossier puis utilise `python3 kit.py approve 990000123 --reviewed`. Sur un échantillon, il précise `--concordance oui` ou `--concordance non`. Un désaccord impose une nouvelle analyse. Une modification du texte, du rang ou de la configuration d’envoi invalide l’accord.
-3. Relire le champ du formulaire et enregistrer cette lecture indépendante en UTF-8 dans un fichier CAPTURE. Ne pas utiliser le fichier d’origine à sa place. Juste avant le clic, utiliser `python3 kit.py begin 990000123 --page URL_AFFICHEE --reserved-at DEBUT_ISO --form CAPTURE`. Remplacer les valeurs par celles observées, en indiquant le fuseau, par exemple `2027-01-01T08:00:00+01:00`. Ajouter `--expires-at FIN_ISO` si la fin est affichée. Un départ futur, une origine différente ou une durée atteignant 30 minutes bloquent la tentative. L’échéance la plus proche prévaut. Ne pas cliquer si le délai est dépassé depuis le contrôle. Le statut devient **indéterminé** avant le clic.
-4. Aussitôt après un clic observé, lancer `python3 kit.py submitted 990000123`. Le statut devient **non confirmé**. Si l’on ignore si le clic a eu lieu, conserver **indéterminé**. Dans les deux cas le kit interdit un nouvel envoi.
-5. Rouvrir la contribution, vérifier sa présence et relire son contenu. Consigner uniquement les six champs du tableau ci-dessous dans un fichier JSON privé. Le propriétaire utilise `python3 kit.py confirm 990000123 --reference NUMERO --receipt FICHIER`. Un accusé incohérent laisse le blocage en place.
+## Rapports et contre-expertise
 
-| Champ | Observation obligatoire |
-|---|---|
-| `id` | Identifiant du projet sous forme de chaîne |
-| `reference` | Numéro d’enregistrement visible, unique et identique à celui de la commande |
-| `etat` | Valeur `enregistré` après vérification effective |
-| `url` | Adresse publique de la page observée, sur la même origine, sans identifiant secret |
-| `observe_le` | Horodatage ISO avec fuseau, après la déclaration du clic |
-| `markdown_sha256` | Empreinte SHA-256 du texte publié relu indépendamment, UTF-8 et fins de ligne LF |
+Pour une convention numérique Horizon Europe, ajouter `--mission CHEMIN` à la commande analyse du guide principal. Les exports restent les opérandes. Deux millésimes FTS maximum permettent de respecter les trois lignes de sources avec l’archive CORDIS. Les dates de lecture des exports locaux et l’horodatage déclaré de la consultation de la fiche en ligne sont distincts.
 
-Le contrôle est local. Le fichier d’observation ne constitue pas une attestation signée par le site. Ne pas recopier l’empreinte attendue pour remplir le reçu. Si le texte publié est inaccessible ou transformé, garder le dossier non confirmé. En cas d’absence effectivement vérifiée, seul le propriétaire peut exécuter `python3 kit.py reconcile 990000123 --absent`. Une nouvelle validation humaine est alors obligatoire. Aucun renvoi automatique.
+Pour un ouvrage, le bénévole relève les deux estimations sur une pièce primaire, les convertit en centimes entiers et confirme que le périmètre et les prix sont comparables. S’inspirer du [relevé fictif](../tests/fixtures/pieces.json). Le générateur français du site exprime ces estimations en millions d’euros. Le calcul emploie les montants du relevé indépendant. Le premier lien est la pièce primaire dont proviennent les montants. Un lien inaccessible est signalé avec `"accessible": false` et ne peut servir de preuve. Sans pièce primaire, la commande s’arrête. La vérification de l’accès et le relevé des chiffres restent documentaires.
 
-Le clic final est humain par défaut. L’option locale `python3 kit.py config --automatic` en mode assisté permet au propriétaire de déléguer un clic ordinaire, à condition que la plateforme l’autorise. La commande `begin` doit aussi recevoir `--automatic`. Elle ne réalise aucune action réseau. Les relectures obligatoires et les reprises restent manuelles. Désactiver avec `python3 kit.py config --no-automatic`. Le retour au mode local désactive également cette option.
+Les domaines officiels de l’UE et les liens cités par la mission sont distingués des autres URL HTTPS. Une pièce non mentionnée sur un autre domaine suscite une demande de relecture, sans rejet automatique. Aucun lien n’est téléchargé. Ne fournir ni identifiants de connexion ni URL privées.
 
-Les commandes ne constituent pas une séparation technique des droits entre l’utilisateur et un agent disposant d’un terminal. Contrôler les commandes proposées dans Hermès. En cas d’erreur, de captcha, de bouton ambigu ou de changement d’URL, arrêter la session.
+Pour une contre-expertise, séparer le signalement initial et fournir `--initial CHEMIN` à la commande analyse ou rapport. Le moteur lit [le fichier de comparaison](../tests/fixtures/initial.json) après le calcul. Le champ `id` doit correspondre. Les champs financiers se comparent en centimes, la variation relative en dixièmes de point. Chaque champ reçoit l’état concordant, différent ou indéterminé. Les divergences nécessitent une relecture.
+
+Le dossier privé de chaque mission contient `TE-ID.md` pour l’ordre d’import du site et `lecture.md` pour l’ordre sources, financement, objectifs, pertinence, conclusion. Les versions sont générées ensemble. Toute modification manuelle ultérieure exige une nouvelle vérification. Seule la première peut être importée. Le rapport d’infrastructure conserve les calculs dans `calcul.json` sans écrire d’événement de dépôt.
+
+## Arrondis du FTS
+
+Calculer la somme des centimes signés avant toute comparaison. L’écart conservé est le total publié moins cette somme. Un résidu non nul strictement inférieur à 50 centimes en valeur absolue est compatible avec un arrondi si le total publié est un nombre entier d’euros. Garder les montants de la source et signaler le résidu pour relecture. À exactement 50 centimes, la règle de départage reste inconnue. Les valeurs manquantes, divergences entre lignes, incohérences au centime et autres écarts de périmètre restent bloquants. Cette règle ne s’applique jamais à la somme des parts nettes CORDIS.
+
+## Dépôt et suivi
+
+Le bénévole contrôle la disponibilité et les doublons sur la plateforme. L’agent ne réserve, ne libère et ne dépose rien. Les anciennes opérations de suivi manuel du journal restent disponibles pour rapprocher les dossiers existants. Ne jamais rejouer une tentative incertaine. Le module expérimental `depot.py` n’est pas relié aux commandes et ne dispose d’aucun transport réseau. Voir [les limites du contrat observé](site-v2.md).
 
 ## Bilan et préférences
 
 `python3 kit.py report` génère un rapport cumulatif à partir du journal SQLite local. L’adresse facultative se règle avec `python3 kit.py config --email "ADRESSE"` en remplaçant le paramètre par son adresse. Un fichier `rapport.eml` est alors préparé sans envoi. Pour désactiver cette option, utiliser `python3 kit.py config --email ""`. Les anciens brouillons restent sous votre contrôle.
 
-Pour repasser en lecture locale, utiliser `python3 kit.py config --mode local --url ""`.
+Pour repasser en lecture locale, utiliser `python3 kit.py config --mode local --no-automatic --url https://transparence-europe.eu`.

@@ -2,7 +2,7 @@
 
 ## Méthode de vérification
 
-Le fichier [agent/reference/vigilance.md](agent/reference/vigilance.md) est une copie inchangée du contenu de [SKILL.md, version 1.7.11](https://github.com/Sifa1220/TRANSPARENCE-EUROPE-VIGILANCE/blob/6de5a28529478fc1614012fc99eaa869f3790f80/SKILL.md), renommée pour servir de référence documentaire. Auteur indiqué par le projet source : COMPAGNON pour Fabrice, d’après les travaux communautaires Transparence Europe. Licence [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/), sous réserve des mentions tierces de l’original. Le dépôt ne réutilise pas le vérificateur JSON amont. Ses instructions historiques de navigation ne définissent pas les autorisations du profil.
+Le fichier [agent/reference/vigilance.md](agent/reference/vigilance.md) est une copie du contenu de [SKILL.md, version 1.7.11](https://github.com/Sifa1220/TRANSPARENCE-EUROPE-VIGILANCE/blob/6de5a28529478fc1614012fc99eaa869f3790f80/SKILL.md), renommée pour servir de référence documentaire. Les deux mentions de l’ancienne adresse de transition ont été retirées. Auteur indiqué par le projet source : COMPAGNON pour Fabrice, d’après les travaux communautaires Transparence Europe. Licence [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/), sous réserve des mentions tierces de l’original. Le dépôt ne réutilise pas le vérificateur JSON amont. Ses instructions historiques de navigation ne définissent pas les autorisations du profil.
 
 ## Autres travaux consultés
 

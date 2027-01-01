@@ -37,8 +37,10 @@ Première demande conseillée :
 
 ## Vérifier un dossier réel
 
+Pour partir d’un fichier de mission, consulter le [guide de lecture](verification.md#lire-une-mission). La réservation et le dépôt sont des opérations manuelles du bénévole. Les commandes suivantes concernent uniquement la vérification locale d’une convention Horizon Europe.
+
 1. Télécharger [l’archive CORDIS Horizon Europe](https://cordis.europa.eu/data/cordis-HORIZONprojects-csv.zip) et les exports **CSV anglais** des millésimes utiles depuis [FTS](https://ec.europa.eu/budget/financial-transparency-system/help.html). Garder la date de consultation de chaque pièce. Les liens sont des points de départ à contrôler.
-2. Placer les exports dans un dossier privé en dehors de ce dépôt. Conserver le ZIP CORDIS intact. Remplacer les chemins et l’identifiant de l’exemple. Répéter `--fts` par année. Pour une exploration limitée à CORDIS, omettre `--fts`, ce qui bloque la validation du dossier.
+2. Placer les exports dans un dossier privé en dehors de ce dépôt. Conserver le ZIP CORDIS intact. Remplacer les chemins et l’identifiant de l’exemple. Répéter `--fts` par année, dans la limite de deux années par rapport. Pour une exploration limitée à CORDIS, omettre `--fts`, ce qui bloque la validation du dossier.
 3. Lire le Markdown, les limites et le JSON de calcul dans le dossier de l’identifiant, puis suivre le [guide de vérification](verification.md).
 
 ```sh

@@ -102,16 +102,42 @@ class LocalKit(unittest.TestCase):
         text = text.replace("Dates de consultation à renseigner par le relecteur.", "")
         self.md.write_text(text, encoding="utf-8")
 
+    def test_mission_et_comparaison_cordis(self):
+        d = ROOT / "tests/fixtures"
+        self.cli("analyse", ID, "--cordis", self.zip, "--fts", "2025=" + str(self.csv),
+                 "--mission", d / "convention.txt", "--initial", d / "initial.json")
+        doc = te.load(self.json)
+        self.assertIn("Divergence avec le signalement initial", doc["limites"])
+        self.assertEqual(doc["comparaison"]["net"], "différent")
+        self.assertEqual(doc["comparaison"]["cout"], "concordant")
+        self.assertEqual(doc["comparaison"]["consomme"], "indéterminé")
+        self.assertIn("Comparaison après calcul", self.md.read_text())
+        self.assertIn("bloqué", self.cli("state", ID))
+        self.assertIn("## Sources", (self.folder / "lecture.md").read_text())
+
+    def test_arrondi_affiche_sans_masquer_le_plafond(self):
+        self.csv.write_text(self.csv.read_text().replace("110.00", "109.89"))
+        self.analyse()
+        doc = te.load(self.json)
+        self.assertEqual(doc["fts"]["arrondis"], {"AB.1": 11})
+        self.assertEqual(doc["limites"], [])
+        self.assertIn("0,11 €", self.md.read_text())
+        self.assertIn("0,11 €", (self.data / "preuves" / (ID + ".md")).read_text())
+        self.cli("check", ID)
+        self.csv.write_text(self.csv.read_text().replace("109.89", "108.89").replace(",100,", ",99,"))
+        obj = te.analyse(ID, self.zip, ["2025=" + str(self.csv)], "test")
+        self.assertIn("Engagement révisé et plafond à rapprocher", obj["limites"])
+
     def test_garde_site_reservation_et_defaut(self):
         self.ready()
         self.cli("approve", ID, "--reviewed")
         self.cli("begin", ID, "--automatic", ok=False)
-        for page, delay in ((te.SITE, 1801), (te.SITE + ".invalid", 0), (te.garde.TRANSITION, 0)):
+        for page, delay in ((te.SITE, 1801), (te.SITE + ".invalid", 0), ("https://ancienne.invalid", 0)):
             when = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - delay, timezone.utc)
             self.cli("begin", ID, "--page", page, "--reserved-at", when.isoformat(), ok=False)
             self.assertIn("validé", self.cli("state", ID))
-        self.cli("config", "--url", te.garde.TRANSITION, "--automatic")
-        self.cli("begin", ID, "--page", te.garde.TRANSITION, "--reserved-at",
+        self.cli("config", "--url", "https://ancienne.invalid", ok=False)
+        self.cli("begin", ID, "--page", "https://ancienne.invalid", "--reserved-at",
                  datetime.now(timezone.utc).isoformat(), "--automatic", ok=False)
         self.cli("config", "--mode", "local")
         self.assertFalse(te.load(self.data / "settings.json")["automatic"])
@@ -119,7 +145,7 @@ class LocalKit(unittest.TestCase):
     def test_parcours_echantillon_et_automatique(self):
         import sqlite3
         self.ready()
-        self.cli("config", "--automatic")
+        self.cli("config", "--automatic", ok=False)
         self.cli("decision", ID)
         db = sqlite3.connect(self.data / "journal.db")
         self.addCleanup(db.close)
@@ -138,17 +164,19 @@ class LocalKit(unittest.TestCase):
         self.assertIn("ordinaire", self.cli("decision", "990000876"))
         self.assertEqual(db.execute("select kind, concordance from reviews").fetchall(), [("échantillon", "oui")])
 
-    def test_opt_in_hors_echantillon(self):
+    def test_aucun_envoi_automatique_meme_hors_echantillon(self):
         import sqlite3
         self.ready()
-        self.cli("config", "--automatic")
+        self.cli("config", "--automatic", ok=False)
         db = sqlite3.connect(self.data / "journal.db")
         self.addCleanup(db.close)
         with db:
             for n in range(3):
                 te.event(db, str(990001000 + n), "confirmé")
             db.execute("insert into draws values (0,8,'test')")
-        self.cli("begin", ID, "--automatic")
+        self.cli("begin", ID, "--automatic", ok=False)
+        self.cli("approve", ID, "--reviewed")
+        self.cli("begin", ID)
         self.cli("reconcile", ID, "--absent")
         self.cli("begin", ID, "--automatic", ok=False)
 
@@ -419,6 +447,16 @@ class LocalKit(unittest.TestCase):
         self.analyse()
         self.assertIsNone(te.load(self.json)["fts"]["consomme"])
         self.cli("check", ID, ok=False)
+
+    def test_deux_exports_cites_quatre_lignes_fts(self):
+        annee = self.home / "annee.csv"
+        annee.write_text(self.csv.read_text().replace(ID, "999993333"))
+        self.cli("analyse", ID, "--cordis", self.zip, "--fts", "2024=" + str(annee),
+                 "--fts", "2025=" + str(self.csv))
+        self.assertIn("[2], [3] Millésimes", self.md.read_text())
+        self.cli("check", ID)
+        change = self.md.read_text().replace("[2], [3] Millésimes", "Millésimes")
+        self.assertIn("Chiffre sans renvoi", str(te.controler_texte(self.md, change, ID)[0]))
 
     def test_years_are_not_added_blindly(self):
         obj = te.analyse(ID, self.zip, ["2024=" + str(self.csv), "2025=" + str(self.csv)], "test")

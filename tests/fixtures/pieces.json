@@ -1,0 +1,20 @@
+{
+  "id": "essai-007",
+  "projet": "Ouvrage fictif",
+  "initial": 700000000000,
+  "final": 1818900000000,
+  "perimetre_comparable": true,
+  "repere": "Tableau 1, page 9, prix de 2019",
+  "objectifs": "Aucun livrable vérifié. Demander le procès-verbal de réception.",
+  "limites": "Le changement de périmètre reste à examiner dans les annexes.",
+  "sources": [
+    {
+      "url": "https://www.eca.europa.eu/exemple-fictif.pdf#page=9",
+      "date": "2025-12-14",
+      "nature": "rapport fictif",
+      "version": "essai 1",
+      "primaire": true,
+      "accessible": true
+    }
+  ]
+}

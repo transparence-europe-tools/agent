@@ -1,0 +1,8 @@
+Vérifie la fiche CORDIS de TEST-A · 990000123 · Intitulé fictif · https://cordis.europa.eu/project/id/990000123/fr. Contribution maximale de l’UE dans l’export CORDIS : 100,00 €. Coordination : Institut fictif.
+Programme : Horizon Europe
+Pays : BE
+Contre-expertise indépendante (#123). Refais les calculs à partir des sources primaires.
+Contributions nettes en euros dans l’ordre du CSV
+60 + 40
+https://pieces.invalid/extrait.csv
+Réponds directement dans le chat en français.

@@ -4,8 +4,6 @@ Vérifiez un dossier de financement européen avec votre modèle habituel. Le pr
 
 ## Installer
 
-**Le site a changé.** Vous pouvez réaliser la démonstration et contrôler vos fichiers en local. La compatibilité du nouveau parcours de mission reste à vérifier. Gardez le mode local et ne réservez ni ne déposez de dossier avec cette version.
-
 ### [Ouvrir l’installation dans Hermès Desktop ↗](https://transparence-europe-tools.github.io/agent/)
 
 Dans Hermès, vérifiez que **te-benevoles** sera installé sur votre ordinateur. Cliquez sur **Installer**. Si le bouton ne fonctionne pas, utilisez l’adresse du dépôt ci-dessous.
@@ -49,22 +47,23 @@ Demandez à l’agent de préparer votre bilan. Il crée un fichier local et, si
 
 Fermez le profil **te-citoyen** et sa passerelle, puis sauvegardez vos dossiers de travail. Mettez à jour **te-benevoles** sur la machine et depuis le profil qui a servi à l’installation. Relancez Hermès.
 
-À l’activation, le plugin peut mettre à jour son profil **0.2.0** ou **0.3.0-rc1** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
+À l’activation, le plugin peut mettre à jour son profil **0.2.0**, **0.3.0-rc1** ou **0.3.0-rc2** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
 
-## Avant un vrai dossier
+Si vous aviez activé le dépôt automatique ou enregistré une ancienne adresse du site, les missions restent bloquées. Vos choix sont conservés. La commande de discussion `/transparence` du profil d’installation signale cette situation. Ne reprenez les missions qu’après avoir choisi de [rétablir le mode local](docs/verification.md#lire-une-mission). Vérifiez ensuite l’adresse de votre bilan dans le plugin.
 
-Vous choisissez la mission et fournissez les exports publics CORDIS et FTS. Le kit démarre en mode local. Il ne réserve rien, ne transmet rien à Discord et ne publie aucun dossier automatiquement. Un modèle distant peut recevoir le contenu de vos échanges. Ne lui communiquez ni données personnelles ni exports complets.
+## Vérifier une mission
 
-Demandez à l’agent d’ouvrir une session. Il exécute 39 contrôles hors ligne avant le travail. Pour chaque analyse, vous pouvez consulter la fiche de preuve et les calculs. Le [bilan de session](docs/mesures.md) distingue les dossiers bloqués, les tentatives et les confirmations.
+1. Dans la [vue agent de Transparence Europe](https://transparence-europe.eu/?lang=fr&view=agent), choisissez une mission. Vous gérez la réservation, sa durée et le dépôt dans le même navigateur. L’agent ne fait aucune de ces démarches.
+2. Dans **te-citoyen**, collez le texte de la mission ou joignez son fichier Markdown. Vous pouvez demander « Lis cette mission, vérifie la référence et indique-moi les pièces à réunir. » Un modèle distant peut recevoir vos échanges. Gardez les données personnelles et les exports complets hors du dialogue.
+3. Indiquez où se trouvent les pièces sur votre ordinateur. Pour Horizon Europe, utilisez le ZIP CORDIS et les exports FTS anglais des années utiles. Pour comparer des estimations d’infrastructure, réunissez les pièces qui justifient les montants et les unités.
+4. Relisez les calculs, les sources et les réserves. Le fichier `lecture.md` commence par les sources. Le fichier `TE-ID.md` suit l’ordre du site. En cas de doute, d’échéance dépassée ou de changement de domaine, arrêtez-vous. Un écart ne prouve jamais une fraude.
 
-Vérifiez le statut de la mission et le site configuré avant toute réservation. Un changement de domaine, une réservation expirée, un nom de personne ou un doute imposent l’arrêt. Un écart ne suffit jamais à établir une fraude.
-
-Le clic final vous revient par défaut. Même si vous autorisez explicitement une délégation en mode assisté, les trois premiers dossiers puis un dossier tiré au sort par groupe de dix exigent votre relecture et votre clic. Sans confirmation vérifiée, ne répétez jamais l’envoi. Le [guide de vérification](docs/verification.md) décrit les conditions et les limites de ce mode.
+Les 39 contrôles sont exécutés localement. L’agent vous remet le fichier ou explique le blocage. Vous seul décidez du dépôt. Vérifiez les doublons sur le site, le journal n’enregistre que l’historique local. Consultez le [guide de vérification](docs/verification.md), la [description du site](docs/site-v2.md) et le [bilan de session](docs/mesures.md).
 
 ## Si le profil n’apparaît pas
 
 Vérifiez que le plugin est activé sur votre machine locale, puis ouvrez un nouveau dialogue. Une installation locale standard d’Hermès Desktop avec les plugins Python est nécessaire. Si Hermès signale que Git manque, suivez son aide d’installation. Si le profil est inconnu, modifié ou supprimé volontairement, ne forcez rien.
 
-Version 0.3.0-rc2 · Essais locaux hors ligne sur macOS. Le parcours en ligne reste à valider. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
+Version 0.4.0-rc1 · Essais hors ligne sur macOS. Aucun dépôt en ligne testé. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
 
 [Guide de vérification](docs/verification.md) · [Tests](docs/premiers-essais.md) · [Méthode Vigilance](docs/ecarts-vigilance.md) · [Maintenance](docs/maintenance.md) · [Crédits](NOTICE.md)

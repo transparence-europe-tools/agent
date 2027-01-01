@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 SITE = "https://transparence-europe.eu"
-TRANSITION = "https://transparence-europe.encouragingskylark16.chatgpt.site"
-ORIGINS = (SITE, TRANSITION)
+VUE_AGENT = SITE + "/?lang=fr&view=agent"
+ORIGINS = (SITE,)
 WARMUP = 3
 SIZE = 10
 
@@ -16,9 +16,21 @@ def page_url(page, origin):
             or not re.fullmatch(r"https://[!-~]{1,2000}", page)
             or "\\" in page):
         raise ValueError("Alerte : domaine ou URL non autorisé.")
-    parsed = urlsplit(page)
+    try:
+        parsed = urlsplit(page)
+    except ValueError as exc:
+        raise ValueError("Alerte : URL invalide.") from exc
     if "https://" + parsed.netloc != origin or parsed.path.startswith("//"):
         raise ValueError("Alerte : domaine différent du site configuré. Arrêt.")
+    return page
+
+
+def trajet(*etapes):
+    """Valider aussi les étapes intermédiaires, avant tout suivi de redirection."""
+    if not etapes:
+        raise ValueError("Alerte : page absente.")
+    for page in etapes:
+        page_url(page, SITE)
     return page
 
 

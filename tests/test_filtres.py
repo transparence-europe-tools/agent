@@ -20,7 +20,7 @@ DOCUMENT = f"""# 999999999 — SIMULATION — données fictives
 - Pertinence — Impact à confirmer
 
 ## Conclusion
-Concordance arithmétique sur les seuls exports fournis.
+Confiance : Moyen, car les pièces sont incomplètes.
 ## Financement et calcul
 Convention: 999999999
 Plafond UE: 10 €
@@ -30,12 +30,12 @@ Pays du coordinateur: BE
 Début: 2025-01-01
 Fin: 2025-06-01
 Statut: SIGNED
-[1] Export CORDIS fourni.
+[1] Nature : export. Version : test. Consulté le 2025-07-30.
 Engagement initial FTS: 10 €
 Variation FTS: 0 €
 Paiements FTS: 4 €
 Part payée: 40 %
-[2] Export FTS fourni.
+[2] Nature : export. Version : test. Consulté le 2025-07-30.
 
 ## Objectifs et résultats
 Objectifs examinés.
@@ -76,10 +76,10 @@ class Filtres(unittest.TestCase):
     def test_sources_precises(self):
         self.assertEqual(self.erreurs(DOCUMENT), [])
         self.assertEqual(self.erreurs(DOCUMENT.replace(EXPORT, "Non utilisée")
-                                     .replace("[2] Export FTS fourni.", "")), [])
+                                     .replace("[2] Nature : export. Version : test. Consulté le 2025-07-30.", "[1] Données de test.")), [])
         for old, new in ((FICHE, FICHE + "?redirect"),
                          (FICHE, FICHE.replace("999999999", "999999998")),
-                         (FICHE, FICHE.replace(".eu/", ".eu.invalid/")),
+                         (FICHE, "https://ailleurs.invalid/ commentaire"),
                          (FICHE, FICHE.replace(".eu/", ".eu" + chr(64) + "ailleurs.invalid/")),
                          (EXPORT, EXPORT.replace("2025", "20xx")),
                          (EXPORT, EXPORT + "#fragment"),

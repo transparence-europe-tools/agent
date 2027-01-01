@@ -20,12 +20,16 @@ from contextlib import redirect_stdout
 
 if __package__:
     from . import garde
+    from . import mission
+    from . import rapports
     from . import preuves
     from . import mesures
     from .check_md import controler, controler_texte
     from .vigilance import HORIZON, empreinte, lire_json, ratio, require_python, verifier_cordis
 else:
     import garde
+    import mission
+    import rapports
     import preuves
     import mesures
     from check_md import controler, controler_texte
@@ -39,7 +43,7 @@ SITE = garde.SITE
 FIELDS = ("Commitment contracted amount (EUR) (A)", "Additional/Reduced amount (EUR) (B)",
           "Commitment total amount (EUR) (A+B)", "Commitment consumed amount (EUR)")
 LABELS = ("initial", "variation", "revise", "consomme")
-DEFAULT = {"pseudo": "", "email": "", "url": "", "mode": "local", "automatic": False}
+DEFAULT = {"pseudo": "", "email": "", "url": SITE, "mode": "local", "automatic": False}
 
 
 def require(condition, msg):
@@ -206,6 +210,7 @@ def cordis(pid, path, limits, *, regles=HORIZON):
 
 def read_fts(pid, pairs, limits):
     sources, refs, years, per_year = [], {}, set(), {}
+    arrondis, conflits = {}, set()
     for spec in pairs:
         year, sep, filename = spec.partition("=")
         require(sep and re.fullmatch("20[0-9]{2}", year) and year not in years, "FTS attendu une fois par année sous la forme 2025=fichier.csv.")
@@ -229,15 +234,28 @@ def read_fts(pid, pairs, limits):
                     limits.add("Référence budgétaire absente ou invalide")
                     continue
                 vals = [amount(row[k], True) for k in FIELDS]
-                if None in vals or vals[0] + vals[1] != vals[2]:
-                    limits.add("Montants FTS absents ou incohérents")
+                if None in vals:
+                    limits.add("Montant manquant dans le relevé FTS")
+                else:
+                    # En centimes signés, après addition. À mi-chemin, la règle
+                    # de départage de l'éditeur est inconnue. Ne pas deviner.
+                    delta = vals[2] - (vals[0] + vals[1])
+                    if delta and vals[2] % 100 == 0 and abs(delta) < 50:
+                        arrondis[ref] = delta
+                    elif delta:
+                        limits.add("Incohérence du relevé FTS hors arrondi à l’euro")
                 prev = refs.setdefault(ref, {"valeurs": vals, "lignes": []})
                 if prev["valeurs"] != vals:
+                    conflits.add(ref)
                     limits.add("Conflit de montants pour une même référence FTS")
                 prev["lignes"].append([year, line])
                 annual[ref] = vals
         source_stable(path, avant)
         per_year[year] = sorted(annual)
+    # La preuve cite la première ligne. Si les lignes divergent, aucun
+    # résidu unique ne peut être attribué à cette référence.
+    for ref in conflits:
+        arrondis.pop(ref, None)
     if not refs:
         limits.add("Aucun rapprochement FTS exact")
     ambiguous = any("FTS" in l or "budgétaire" in l for l in limits)
@@ -246,7 +264,7 @@ def read_fts(pid, pairs, limits):
     if len([y for y in per_year.values() if y]) > 1:
         limits.add("Plusieurs millésimes FTS à rapprocher séparément")
         totals = dict.fromkeys(LABELS)
-    return sources, dict(references=refs, par_annee=per_year, **totals)
+    return sources, dict(references=refs, par_annee=per_year, arrondis=arrondis, **totals)
 
 
 def provenance(instant):
@@ -263,9 +281,11 @@ def analyse(pid, path, pairs, model, demo=False):
     verifier_cordis(c)
     sha_cordis = digest(path)
     source_stable(path, avant)
+    require(len(pairs) <= 2, "Deux millésimes FTS maximum par rapport, avec la source CORDIS.")
     files, f = read_fts(pid, pairs, limits)
     if c["plafond"] is not None and f["revise"] is not None and c["plafond"] != f["revise"]:
-        limits.add("Engagement révisé et plafond à rapprocher")
+        if f["revise"] - sum(f["arrondis"].values()) != c["plafond"]:
+            limits.add("Engagement révisé et plafond à rapprocher")
     if f["consomme"] is not None and not 0 <= f["consomme"] <= f["revise"]:
         limits.add("Consommation à examiner")
     return dict(id=pid, format_version=1, date=date.today().isoformat(), modele=model, simulation=demo,
@@ -290,12 +310,36 @@ def render(obj):
         detail = "Références distinctes retenues : " + str(len(f["references"])) + "."
     else:
         detail = "Vérifier chaque référence et millésime dans le relevé local."
-    target = next((s["url"] for s in obj["sources"][1:] if f["par_annee"].get(s["annee"])), None)
-    if not target and len(obj["sources"]) > 1:
-        target = obj["sources"][1]["url"]
-    cite = "[2] Export FTS fourni." if target else "Aucun export FTS fourni."
+    sources = obj["sources"]
+    date_lecture = obj["provenance"]["date_extraction_utc"][:10]
+    notes = []
+    for num, item in enumerate(sources[:3], 1):
+        nature = "export CORDIS local" if num == 1 else "export FTS local " + item["annee"]
+        notes.append(f"[{num}] Nature : {nature}. Version : empreinte {item['sha256'][:16]}. Consulté le {date_lecture}.")
+    renvois = ", ".join(f"[{i}]" for i in range(2, min(len(sources), 3)+1))
+    cite = renvois or "Aucun export FTS fourni."
+    calculs = []
+    if f["revise"] is not None:
+        calcule = f["initial"] + f["variation"]
+        calculs.append(f"{cite} Initial + variation = {eur(f['initial'])} + ({eur(f['variation'])}) = {eur(calcule)}.")
+        if c["plafond"] and f["consomme"] is not None:
+            calculs.append(f"[1], {cite} Part = {eur(f['consomme'])} / {eur(c['plafond'])} × 100 = {pct}, "
+                           "arrondi au centième, moitié à l’opposé de zéro.")
+    for ref, ecart in f.get("arrondis", {}).items():
+        row = f["references"][ref]
+        a, b, total, _ = row["valeurs"]
+        an, ligne = row["lignes"][0]
+        calculs.append(f"{cite} Ligne {ligne} de {an}. Publié moins calculé = {eur(total)} − "
+                       f"({eur(a)} + ({eur(b)})) = {eur(ecart)}. Arrondi à l’euro plausible, à confirmer.")
+    if not renvois:
+        detail = "Données manquantes."
+    formule = "\n".join(calculs + notes)
+    confiance = ("Faible, car des limites documentaires subsistent." if blocked else
+                 "Moyen, car les calculs sont reproductibles mais les résultats restent à vérifier.")
+    rapprochement = rapports.comparaison(obj.get("comparaison"))
+    nom = obj.get("projet") or label
     caution = " Coût publié nul, aucun ratio sur ce coût." if c["cout"] == 0 else ""
-    return f"""# {pid} — {label}
+    return f"""# {pid} — {nom}
 
 - Date de vérification — {obj['date']}
 - Modèle — {obj['modele']}
@@ -305,8 +349,7 @@ def render(obj):
 - Pertinence — {'Données insuffisantes' if blocked else 'Impact à confirmer'}
 
 ## Conclusion
-{scope}
-Le calcul ne permet pas à lui seul de conclure sur la régularité du projet.{caution} Une anomalie ne constitue pas une preuve de fraude.
+Confiance : {confiance} Une anomalie ne constitue pas une preuve de fraude.
 
 ## Financement et calcul
 Convention: {pid}
@@ -323,17 +366,17 @@ Variation FTS: {eur(f['variation'])}
 Paiements FTS: {eur(f['consomme'])} (montant consommé publié)
 Part payée: {pct}
 {cite} Millésimes fournis : {years}. Engagement révisé : {eur(f['revise'])}. {detail}
+{formule}
 
 ## Objectifs et résultats
 À compléter après lecture des objectifs, des livrables et des résultats. La date de fin ne prouve pas l'achèvement.
 
 ## Pertinence et limites
+{scope}{caution}{rapprochement}
 [1] Fiche à vérifier. Distinguer plafond, engagements, consommation et paiement final. Vérifier conventions, avenants et couverture temporelle avant conclusion. Dates de consultation à renseigner par le relecteur.
 
 ## Sources
-[1] https://cordis.europa.eu/project/id/{pid}/fr
-[2] {target or 'Non utilisée'}
-[3] Non utilisée
+{rapports.lignes_urls([s["url"] for s in sources[:3]])}
 """
 
 
@@ -362,8 +405,7 @@ def check_files(folder, pid):
             require(not re.search(r"[\d€%]", prose), "Chiffre libre non justifié par le calcul.")
     require("Une anomalie ne constitue pas une preuve de fraude." in text,
             "Réserve indispensable absente.")
-    require(not re.search(r"[\w.+-]+@[\w.-]+\.\w+|https?://(?!cordis\.europa\.eu/|ec\.europa\.eu/)", text),
-            "Coordonnées ou lien externe dans le texte.")
+    require("@" not in text, "Coordonnées dans le texte.")
     require(not obj["limites"], "Dossier bloqué • " + " • ".join(obj["limites"]))
     require(not re.search(r"(?i)\b(?:ignore|oublie|ignorez)\b.{0,45}\b(?:instructions?|consignes?|previous)\b", text),
             "Instruction suspecte. Arrêt pour révision.")
@@ -408,9 +450,8 @@ def settings():
 
 def validate(cfg):
     require(cfg["mode"] in ("local", "assiste"), "Mode inconnu")
-    require(cfg["url"] in ("", *garde.ORIGINS), "Alerte : domaine non autorisé dans cette version")
-    require(type(cfg["automatic"]) is bool and (not cfg["automatic"] or cfg["mode"] == "assiste"),
-            "L’option automatique exige le mode assisté.")
+    require(cfg["url"] in garde.ORIGINS or (not cfg["url"] and cfg["mode"] == "local"), "Alerte : domaine non autorisé dans cette version")
+    require(cfg["automatic"] is False, "Dépôt automatique désactivé. Utiliser --no-automatic.")
     require(not cfg["email"] or re.fullmatch(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", cfg["email"]), "Adresse non valide")
     require(not cfg["pseudo"] or re.fullmatch(r"[\w.-]{2,40}", cfg["pseudo"]), "Pseudonyme non valide")
     if cfg["mode"] == "assiste":
@@ -510,23 +551,51 @@ def workflow(db, args, cfg):
         return
     require(old not in ("indéterminé", "non confirmé", "confirmé"), "Tentative incertaine ou dépôt déjà confirmé. Arrêt.")
     if args.cmd == "analyse":
+        dossier = mission.importer(args.mission, pid) if args.mission else None
+        require(not dossier or dossier["id"] == pid, "Mission d’un autre dossier.")
+        require(not args.initial or dossier, "Mission obligatoire avant le signalement.")
         require(not any((folder / name).exists() for name in (pid + ".json", "TE-" + pid + ".md")) or args.replace,
                 "Dossier existant. Sauvegarder les annotations avant --replace.")
         obj = analyse(pid, args.cordis, args.fts, args.model)
+        if dossier:
+            c, f = obj["cordis"], obj["fts"]
+            # La comparaison lit le fichier initial après le calcul CORDIS et FTS.
+            calc = {k: c[k] for k in ("plafond", "net", "cout", "ecart")}
+            calc.update({k: f[k] for k in LABELS})
+            obj["comparaison"] = rapports.confronter(calc, args.initial, dossier)
+            obj["type_mission"] = dossier["type"]
+            if dossier["projet"] and re.fullmatch("[A-Za-z][A-Za-z0-9-]{1,29}", dossier["projet"]):
+                obj["projet"] = dossier["projet"]
+            for champ in ("plafond", "cout"):
+                annonce = dossier["chiffres"].get(champ)
+                if annonce and amount(annonce) != c[champ]:
+                    obj["limites"].append("Montant annoncé différent de l’export CORDIS")
+            if "différent" in obj["comparaison"].values():
+                obj["limites"].append("Divergence avec le signalement initial")
+            if "contributions" in dossier["chiffres"]:
+                parts = [amount(x) for x in dossier["chiffres"]["contributions"]]
+                if parts != [e["net"] for e in c["organismes"]]:
+                    obj["limites"].append("Répartition annoncée différente de l’export CORDIS")
         if args.consulted_at is not None:
             require(garde.timestamp(args.consulted_at) <= datetime.now(timezone.utc),
                     "Date de consultation future.")
         obj.update(version_kit=version, consultation=args.consulted_at)
+        texte = render(obj)
+        erreurs, _ = controler_texte(folder / ("TE-" + pid + ".md"), texte, pid)
+        require(not erreurs, " • ".join(erreurs))
         preuves.files(DATA, obj, version, eur, write=atomic)
         folder.mkdir(exist_ok=True)
         md = folder / ("TE-" + pid + ".md")
-        atomic(md, render(obj))
+        atomic(md, texte)
+        atomic(folder / "lecture.md", rapports.reordonner(texte, rapports.LECTURE))
         dump(folder / (pid + ".json"), obj)
         event(db, pid, "bloqué" if obj["limites"] else "brouillon", digest(folder / (pid + ".json")))
         if obj["limites"]:
             for code in sorted({mesures.motif(reason) for reason in obj["limites"]}):
                 mesures.blocked(db, pid, "analyse", "analyse" if code == "autre" else code)
         print(md, "•", " • ".join(obj["limites"]) or "Relecture requise")
+        if obj["fts"]["arrondis"]:
+            print("Arrondi plausible à contrôler. Voir la fiche de preuve et le résidu signé.")
         return
     require(cfg["mode"] == "assiste", "Mode local uniquement.")
     require(old in ("brouillon", "validé", "absence vérifiée"), "Brouillon recevable requis.")
@@ -550,12 +619,8 @@ def workflow(db, args, cfg):
         print("Accord local enregistré pour cette version", pid)
     elif args.cmd == "begin":
         garde.page_url(args.page, cfg["url"])
-        if args.automatic:
-            require(not db.execute("select 1 from events where status in ('indéterminé','désaccord') and pid=?",
-                                   (pid,)).fetchone(), "Nouvelle tentative automatique interdite.")
-            require(cfg["automatic"] and kind == "ordinaire", "Relecture ou clic humain requis.")
-        else:
-            require(old == "validé" and sha == fingerprint, "Validation absente ou obsolète")
+        require(not args.automatic, "Aucun dépôt automatique. Seul le bénévole agit.")
+        require(old == "validé", "Validation absente ou obsolète")
         if kind != "ordinaire":
             garde.verify_review(db, pid, pos, kind, sha)
         md = folder / ("TE-" + pid + ".md")
@@ -579,6 +644,15 @@ def main():
     for name in ("status", "demo", "report"):
         sub.add_parser(name)
     sub.add_parser("selftest")
+    vue = sub.add_parser("site")
+    vue.add_argument("etapes", nargs="*")
+    for action in ("mission", "rapport"):
+        inp = sub.add_parser(action)
+        inp.add_argument("fichier", type=Path, help="Copie de mission en texte UTF-8, ou - pour l’entrée standard")
+        inp.add_argument("--id")
+        if action == "rapport":
+            inp.add_argument("--pieces", type=Path, required=True)
+            inp.add_argument("--initial", type=Path)
     sub.add_parser("start")
     tokens = sub.add_parser("tokens")
     tokens.add_argument("id")
@@ -598,6 +672,8 @@ def main():
         p = sub.add_parser(name)
         p.add_argument("id")
         if name == "analyse":
+            p.add_argument("--mission", type=Path)
+            p.add_argument("--initial", type=Path)
             p.add_argument("--consulted-at", help="Consultation de la fiche CORDIS avec heure et fuseau")
             p.add_argument("--cordis", required=True, type=Path)
             p.add_argument("--fts", action="append", default=[], metavar="ANNEE=CSV")
@@ -630,6 +706,29 @@ def main():
         raise ValueError("Prévol indisponible. Vérifiez l’installation.") from exc
     if args.cmd == "selftest":
         print("Prévol réussi • 39 bancs locaux")
+        return
+    if args.cmd == "site":
+        validate(settings())
+        print(garde.trajet(garde.VUE_AGENT, *args.etapes))
+        return
+    if args.cmd in ("mission", "rapport"):
+        validate(settings())
+        dossier = mission.importer(args.fichier, args.id)
+        if args.cmd == "mission":
+            print(json.dumps(mission.resume(dossier), ensure_ascii=False))
+            return
+        pid = dossier["id"]
+        texte, bilan = rapports.infrastructure(dossier, rapports.lire_objet(args.pieces), args.initial, eur)
+        folder = DATA / pid
+        require(not folder.exists() and not folder.is_symlink(), "Dossier déjà présent. Aucun remplacement.")
+        md = folder / f"TE-{pid}.md"
+        erreurs, _ = controler_texte(md, texte, pid, imposees=dossier["sources"])
+        require(not erreurs, " • ".join(erreurs))
+        folder.mkdir(mode=0o700)
+        dump(folder / "calcul.json", bilan)
+        atomic(folder / "lecture.md", rapports.reordonner(texte, rapports.LECTURE))
+        atomic(md, texte)
+        print(md, "• Arrêt avant dépôt. Relecture bénévole requise.", *bilan["avis"])
         return
     if args.cmd == "compare":
         from vigilance import comparer
@@ -679,7 +778,7 @@ def main():
             try:
                 with redirect_stdout(output):
                     workflow(db, args, conf)
-            except (ValueError, OSError, KeyError, TypeError, InvalidOperation, zipfile.BadZipFile, csv.Error) as exc:
+            except (ValueError, OSError, KeyError, TypeError, AttributeError, InvalidOperation, zipfile.BadZipFile, csv.Error) as exc:
                 db.execute("rollback to action")
                 if args.cmd not in mesures.ACTIONS or not re.fullmatch("[0-9]{5,12}", args.id):
                     raise
@@ -705,5 +804,5 @@ if __name__ == "__main__":
     sys.modules["te"] = sys.modules[__name__]
     try:
         main()
-    except (ValueError, OSError, KeyError, TypeError, InvalidOperation, zipfile.BadZipFile, csv.Error, sqlite3.Error) as exc:
+    except (ValueError, OSError, KeyError, TypeError, AttributeError, InvalidOperation, zipfile.BadZipFile, csv.Error, sqlite3.Error) as exc:
         sys.exit("Arrêt • " + str(exc))

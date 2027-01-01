@@ -46,14 +46,14 @@ def fiche(obj, version, eur):
                   ligne_projet=[c["ligne_debut"], c["ligne"]],
                   contributions=[{"lignes": [o["ligne_debut"], o["ligne"]], "net": o["net"]}
                                  for o in c["organismes"]],
-                  fts=f, regle_fts="Une référence comptée une fois. Révisé = initial + variation.")
+                  fts=f, regle_fts="Une référence comptée une fois. Comparer le révisé publié à la somme exacte de l’initial et de la variation. Conserver chaque résidu signé.")
     doc = dict(id=pid, version=version, verdict=verdict, limites=obj["limites"],
                sources=sources, calcul=calcul, releve_sha256=_sha(_json(obj)))
     lines = [f"# Preuve de calcul · {pid}", "", f"**{verdict}** · Kit {version}",
              "", "## Chiffres à rapprocher", "",
              f"- Plafond moins contributions nettes · {eur(c['plafond'])} − {eur(c['net'])} = {eur(c['ecart'])}",
              f"- Coût total · {eur(c['cout'])}",
-             f"- Engagement initial + variation · {eur(f['initial'])} + {eur(f['variation'])} = {eur(f['revise'])}",
+             f"- Engagement initial · {eur(f['initial'])}. Variation · {eur(f['variation'])}. Révisé publié · {eur(f['revise'])}.",
              f"- Montant consommé publié · {eur(f['consomme'])}. Le solde final reste à vérifier.",
              "", "## Points à examiner", ""]
     lines.extend("- " + x for x in (obj["limites"] or ["Relire la fiche, les pièces et les résultats."]))
@@ -70,6 +70,13 @@ def fiche(obj, version, eur):
         numbers = " · ".join(eur(n) for n in row["valeurs"])
         positions = ", ".join(f"{year} ligne {line}" for year, line in row["lignes"])
         lines.append(f"- {ref} · {positions} · {numbers}")
+        a, b, total, _ = row["valeurs"]
+        if None not in (a, b, total):
+            ecart = total - (a + b)
+            lines.append(f"  - {eur(a)} + ({eur(b)}) = {eur(a + b)}. "
+                         f"Publié moins calculé = {eur(total)} − {eur(a + b)} = {eur(ecart)}.")
+            if ref in f.get("arrondis", {}):
+                lines.append("  - Compatible avec un arrondi à l’euro, à vérifier dans la source.")
     lines += ["", "Aucune conclusion sur la régularité du projet.", ""]
     return {"json": _json(doc), "md": "\n".join(lines).encode()}
 

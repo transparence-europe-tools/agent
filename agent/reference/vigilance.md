@@ -3,7 +3,7 @@
 **Version :** 1.7.11 — 1 janvier 2027  
 **Licence :** CC BY 4.0 (sauf mentions tierces citées dans le texte)  
 **Auteur :** COMPAGNON pour Fabrice, basé sur travaux communautaires Transparence Europe  
-**Site pour lequel ce skill a été fait :** https://transparence-europe.encouragingskylark16.chatgpt.site (prototype communautaire hébergé sur un sous-domaine tiers), dont l'auteur annonce la migration vers https://transparence-europe.eu/ — au 30/12/2026 l'ancien lien répond et le nouveau ne dessert pas encore (site en préparation). Règle simple : utiliser celle des deux adresses qui répond au moment du test ; si aucune ne répond, poursuivre sans le site. Site citoyen de vérification des subventions UE ; la méthodologie reste autonome, l'usage du site (missions, dépôt d'analyses) est décrit en fin de fichier et optionnel.  
+**Site pour lequel ce skill a été fait :** [ancienne adresse retirée] (prototype communautaire hébergé sur un sous-domaine tiers), dont l'auteur annonce la migration vers https://transparence-europe.eu/ — au 30/12/2026 l'ancien lien répond et le nouveau ne dessert pas encore (site en préparation). Règle simple : utiliser celle des deux adresses qui répond au moment du test ; si aucune ne répond, poursuivre sans le site. Site citoyen de vérification des subventions UE ; la méthodologie reste autonome, l'usage du site (missions, dépôt d'analyses) est décrit en fin de fichier et optionnel.
 **Sources d'inspiration :** https://github.com/sanderdewijs/transparence-europe-prompt-test ; https://github.com/xbattlax/codex-transparence-europe  
 **Partage :** libre, adaptation permise avec attribution
 
@@ -446,7 +446,7 @@ standard complet.
 
 ## Workflow opérationnel plateforme Transparence Europe *(optionnel)*
 
-Suivre cette section uniquement si la vérification est combinée avec le site citoyen — https://transparence-europe.encouragingskylark16.chatgpt.site, ou https://transparence-europe.eu/ une fois que cette adresse dessert le site (migration annoncée par l'auteur ; voir en-tête) — pour des prises de mission formalisées ou des dépôts d'analyses. Elle suppose un navigateur actif ; une IA sans outils peut l'ignorer sans rien perdre de la méthodologie.
+Suivre cette section uniquement si la vérification est combinée avec le site citoyen — [ancienne adresse retirée], ou https://transparence-europe.eu/ une fois que cette adresse dessert le site (migration annoncée par l'auteur ; voir en-tête) — pour des prises de mission formalisées ou des dépôts d'analyses. Elle suppose un navigateur actif ; une IA sans outils peut l'ignorer sans rien perdre de la méthodologie.
 
 ### Prise de mission
 1. Choisir un projet sur la page, puis ouvrir sa mission (« Lire la mission »).
