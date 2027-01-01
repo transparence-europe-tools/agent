@@ -49,7 +49,7 @@ python3 kit.py check 101217407
 python3 kit.py state 101217407
 ```
 
-Le paramètre facultatif `--model` consigne le nom réel du modèle utilisé. Une seconde analyse du même dossier exige `--replace` et peut écraser les annotations locales. Sauvegardez-les d’abord. Une tentative incertaine ou un dépôt confirmé bloque le remplacement.
+Le paramètre facultatif `--model` consigne le nom réel du modèle utilisé. Pour un nouveau calcul, utilisez `--reanalyse` et consultez le [guide des versions](verification.md#retrouver-les-versions).
 
 ## Suivre une session
 

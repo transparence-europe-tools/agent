@@ -43,11 +43,19 @@ Dans les réglages du plugin **te-benevoles** du profil d’installation, chacun
 
 Demandez à l’agent de préparer votre bilan. Il crée un fichier local et, si vous avez indiqué une adresse, un **brouillon à envoyer vous-même**. Vérifiez le destinataire à chaque fois.
 
+## Refaire un calcul en gardant le premier dossier
+
+Dans **te-citoyen**, indiquez le numéro du dossier et joignez les pièces à vérifier. Demandez par exemple en remplaçant le numéro fictif par celui de votre dossier.
+
+> Réanalyse le dossier 990000123 avec ces pièces. Conserve toutes les versions et compare les deux dernières. Ne dépose rien.
+
+Hermès crée une nouvelle copie avec ses calculs, ses rapports et ses preuves. Le dossier de référence, vos annotations et les décisions de relecture restent en place. Pour retrouver vos copies, demandez « Montre-moi les versions du dossier 990000123 ». Un nouveau calcul peut rester bloqué si les pièces ne suffisent pas. [Comprendre les versions](docs/verification.md#retrouver-les-versions).
+
 ## Mettre à jour
 
 Fermez le profil **te-citoyen** et sa passerelle, puis sauvegardez vos dossiers de travail. Mettez à jour **te-benevoles** sur la machine et depuis le profil qui a servi à l’installation. Relancez Hermès.
 
-À l’activation, le plugin peut mettre à jour son profil **0.2.0**, **0.3.0-rc1** ou **0.3.0-rc2** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
+À l’activation, le plugin peut mettre à jour son profil **0.2.0**, **0.3.0-rc1**, **0.3.0-rc2** ou **0.4.0-rc1** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
 
 Si vous aviez activé le dépôt automatique ou enregistré une ancienne adresse du site, les missions restent bloquées. Vos choix sont conservés. La commande de discussion `/transparence` du profil d’installation signale cette situation. Ne reprenez les missions qu’après avoir choisi de [rétablir le mode local](docs/verification.md#lire-une-mission). Vérifiez ensuite l’adresse de votre bilan dans le plugin.
 
@@ -64,6 +72,6 @@ Les 39 contrôles sont exécutés localement. L’agent vous remet le fichier ou
 
 Vérifiez que le plugin est activé sur votre machine locale, puis ouvrez un nouveau dialogue. Une installation locale standard d’Hermès Desktop avec les plugins Python est nécessaire. Si Hermès signale que Git manque, suivez son aide d’installation. Si le profil est inconnu, modifié ou supprimé volontairement, ne forcez rien.
 
-Version 0.4.0-rc1 · Essais hors ligne sur macOS. Aucun dépôt en ligne testé. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
+Version 0.4.0-rc2 · Essais hors ligne sur macOS. Aucun dépôt en ligne testé. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
 
 [Guide de vérification](docs/verification.md) · [Tests](docs/premiers-essais.md) · [Méthode Vigilance](docs/ecarts-vigilance.md) · [Maintenance](docs/maintenance.md) · [Crédits](NOTICE.md)

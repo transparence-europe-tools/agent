@@ -126,6 +126,33 @@ class Desktop(unittest.TestCase):
         settings.pop("automatic", None)
         self.settings.write_text(json.dumps(settings))
 
+    def test_reanalyse_apres_migration_040_rc1(self):
+        import subprocess
+        self.previous("0.4.0-rc1")
+        model = self.dest / "config.yaml"
+        model.write_text("model: local")
+        settings = self.settings.read_bytes()
+        ident = "essai-007"
+        dossier = self.data / ident
+        dossier.mkdir()
+        original = {"TE-essai-007.md": "Mon annotation", "lecture.md": "Ma lecture", "calcul.json": "{}"}
+        for name, text in original.items():
+            (dossier / name).write_text(text)
+        self.activate()
+        self.assertEqual(model.read_text(), "model: local")
+        self.assertEqual(self.settings.read_bytes(), settings)
+        cli = [sys.executable, "-B", str(self.dest / "skills/transparence-europe/te.py")]
+        fixtures = Path(__file__).resolve().parent / "fixtures"
+        for _ in range(2):
+            subprocess.run(cli + ["rapport", str(fixtures / "ouvrage.md"), "--pieces",
+                                  str(fixtures / "pieces.json"), "--reanalyse"], check=True, capture_output=True)
+        history = subprocess.check_output(cli + ["versions", ident], text=True)
+        self.assertEqual([line.split()[0] for line in history.splitlines()], ["v000001", "v000002", "v000003"])
+        for name, text in original.items():
+            self.assertEqual((dossier / name).read_text(), text)
+            self.assertEqual((self.data / "versions" / ident / "v000001" / ident / name).read_text(), text)
+        self.assertFalse((self.data / "journal.db").exists())
+
     def test_migration_rc1_sans_perte(self):
         self.previous("0.3.0-rc1")
         before = self.settings.read_bytes()

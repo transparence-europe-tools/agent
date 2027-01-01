@@ -158,6 +158,14 @@ class Site(unittest.TestCase):
                            check=True, capture_output=True)
             data = p / "te-data"
             self.assertEqual((data / self.m["id"] / self.path).read_text(), self.texte)
+            ref = data / self.m["id"] / self.path
+            ref.write_text(self.texte + "\nAnnotation privée.\n")
+            subprocess.run(cli + ["rapport", str(F/"ouvrage.md"), "--pieces", str(F/"pieces.json"),
+                                  "--reanalyse"], check=True, capture_output=True)
+            copies = data / "versions" / self.m["id"]
+            self.assertEqual((copies / "v000002" / self.m["id"] / self.path).read_bytes(), ref.read_bytes())
+            self.assertEqual((copies / "v000003" / self.m["id"] / self.path).read_text(), self.texte)
+            self.assertIn("Annotation privée", ref.read_text())
             self.assertFalse((data / "journal.db").exists())
             self.assertFalse(list(data.rglob("*.tentative")))
 

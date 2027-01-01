@@ -1,5 +1,11 @@
 # Historique
 
+## 0.4.0-rc2
+
+- Conserver les dossiers et les preuves au fil des réanalyses, y compris les annotations apportées au dossier de référence.
+- Lister les versions et vérifier les empreintes avant toute nouvelle copie.
+- Prendre en charge la mise à jour des profils créés par le plugin 0.4.0-rc1.
+
 ## 0.4.0-rc1
 
 - Importer une mission texte ou Markdown depuis la vue agent officielle. Réserver et déposer restent deux actions humaines.

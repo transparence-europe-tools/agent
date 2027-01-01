@@ -20,6 +20,7 @@ from contextlib import redirect_stdout
 
 if __package__:
     from . import garde
+    from . import versions
     from . import mission
     from . import rapports
     from . import preuves
@@ -28,6 +29,7 @@ if __package__:
     from .vigilance import HORIZON, empreinte, lire_json, ratio, require_python, verifier_cordis
 else:
     import garde
+    import versions
     import mission
     import rapports
     import preuves
@@ -537,6 +539,13 @@ def workflow(db, args, cfg):
         print("Nouvelle validation nécessaire")
         return
     version = load(DATA.parent / ".te-install.json")["version"]
+    if args.cmd == "check" and args.version is not None:
+        racine = versions.choisir(DATA, pid, args.version)
+        obj = load(racine / pid / (pid + ".json"))
+        preuves.files(racine, obj, obj["version_kit"], eur)
+        _, _, length = check_files(racine / pid, pid)
+        print(racine.name, "• structure et chiffres contrôlés •", length, "caractères • relecture nécessaire")
+        return
     if args.cmd in ("check", "approve", "begin"):
         latest = db.execute(
             "select fingerprint from events where pid=? and status in ('brouillon','bloqué') "
@@ -554,8 +563,20 @@ def workflow(db, args, cfg):
         dossier = mission.importer(args.mission, pid) if args.mission else None
         require(not dossier or dossier["id"] == pid, "Mission d’un autre dossier.")
         require(not args.initial or dossier, "Mission obligatoire avant le signalement.")
-        require(not any((folder / name).exists() for name in (pid + ".json", "TE-" + pid + ".md")) or args.replace,
-                "Dossier existant. Sauvegarder les annotations avant --replace.")
+        ancien = None
+        if args.reanalyse or args.replace:
+            source = db.execute("select fingerprint from events where pid=? and status in ('brouillon','bloqué') "
+                                "order by seq desc limit 1", (pid,)).fetchone()
+            require(source and old in ("bloqué", "brouillon", "désaccord", "absence vérifiée"),
+                    "Dossier de référence absent ou état incompatible avec une réanalyse.")
+            ancien = versions.capturer(DATA, pid, empreinte=source[0])
+            versions.historique(DATA, pid)
+        else:
+            libres = [DATA / "preuves" / (pid + ext) for ext in (".json", ".md")]
+            require(old == "nouveau" and not folder.exists() and not (DATA / "preuves").is_symlink()
+                    and all(not p.exists() and not p.is_symlink() for p in libres)
+                    and not versions.historique(DATA, pid),
+                    "Dossier ou preuve déjà présent. Pour une copie indépendante, utiliser --reanalyse.")
         obj = analyse(pid, args.cordis, args.fts, args.model)
         if dossier:
             c, f = obj["cordis"], obj["fts"]
@@ -583,12 +604,29 @@ def workflow(db, args, cfg):
         texte = render(obj)
         erreurs, _ = controler_texte(folder / ("TE-" + pid + ".md"), texte, pid)
         require(not erreurs, " • ".join(erreurs))
+        with tempfile.TemporaryDirectory(dir=DATA) as travail:
+            racine = Path(travail)
+            preuves.files(racine, obj, version, eur, write=atomic)
+            (racine / pid).mkdir(mode=0o700)
+            atomic(racine / pid / ("TE-" + pid + ".md"), texte)
+            atomic(racine / pid / "lecture.md", rapports.reordonner(texte, rapports.LECTURE))
+            dump(racine / pid / (pid + ".json"), obj)
+            copie = versions.capturer(racine, pid)
+        if ancien is not None:
+            require(ancien == versions.capturer(DATA, pid, empreinte=source[0]),
+                    "Dossier modifié en cours de calcul. Arrêt.")
+            versions.ajouter(DATA, pid, ancien, "référence")
+        revision = versions.ajouter(DATA, pid, copie, "réanalyse" if args.reanalyse else "référence")
+        if args.reanalyse:
+            print(revision, "•", "bloqué" if obj["limites"] else "brouillon",
+                  "•", " • ".join(obj["limites"]) or "Relecture requise",
+                  "• Référence et journal de dépôt inchangés.")
+            return
         preuves.files(DATA, obj, version, eur, write=atomic)
-        folder.mkdir(exist_ok=True)
+        folder.mkdir(exist_ok=True, mode=0o700)
         md = folder / ("TE-" + pid + ".md")
-        atomic(md, texte)
-        atomic(folder / "lecture.md", rapports.reordonner(texte, rapports.LECTURE))
-        dump(folder / (pid + ".json"), obj)
+        for nom in (md.name, "lecture.md", pid + ".json"):
+            atomic(folder / nom, copie[pid + "/" + nom])
         event(db, pid, "bloqué" if obj["limites"] else "brouillon", digest(folder / (pid + ".json")))
         if obj["limites"]:
             for code in sorted({mesures.motif(reason) for reason in obj["limites"]}):
@@ -644,6 +682,7 @@ def main():
     for name in ("status", "demo", "report"):
         sub.add_parser(name)
     sub.add_parser("selftest")
+    sub.add_parser("versions", help="Vérifier et lister les copies locales").add_argument("id")
     vue = sub.add_parser("site")
     vue.add_argument("etapes", nargs="*")
     for action in ("mission", "rapport"):
@@ -653,6 +692,7 @@ def main():
         if action == "rapport":
             inp.add_argument("--pieces", type=Path, required=True)
             inp.add_argument("--initial", type=Path)
+            inp.add_argument("--reanalyse", action="store_true")
     sub.add_parser("start")
     tokens = sub.add_parser("tokens")
     tokens.add_argument("id")
@@ -678,7 +718,11 @@ def main():
             p.add_argument("--cordis", required=True, type=Path)
             p.add_argument("--fts", action="append", default=[], metavar="ANNEE=CSV")
             p.add_argument("--model", default="Non précisé")
-            p.add_argument("--replace", action="store_true")
+            reprise = p.add_mutually_exclusive_group()
+            reprise.add_argument("--reanalyse", action="store_true", help="Nouvelle version sans remplacement")
+            reprise.add_argument("--replace", action="store_true", help="Remplacement explicite après archivage")
+        if name == "check":
+            p.add_argument("--version", type=int, help="Contrôle local d’une version, sans validation")
         if name == "approve":
             p.add_argument("--reviewed", action="store_true", required=True)
             p.add_argument("--concordance", choices=["oui", "non"])
@@ -707,6 +751,10 @@ def main():
     if args.cmd == "selftest":
         print("Prévol réussi • 39 bancs locaux")
         return
+    if args.cmd == "versions":
+        for racine, fiche, _ in versions.historique(DATA, args.id):
+            print(racine.name, fiche["date_utc"], fiche["origine"], racine)
+        return
     if args.cmd == "site":
         validate(settings())
         print(garde.trajet(garde.VUE_AGENT, *args.etapes))
@@ -720,14 +768,26 @@ def main():
         pid = dossier["id"]
         texte, bilan = rapports.infrastructure(dossier, rapports.lire_objet(args.pieces), args.initial, eur)
         folder = DATA / pid
-        require(not folder.exists() and not folder.is_symlink(), "Dossier déjà présent. Aucun remplacement.")
+        if args.reanalyse:
+            ancien = versions.capturer(DATA, pid, ouvrage=True)
+        else:
+            require(not folder.exists() and not folder.is_symlink() and not versions.historique(DATA, pid),
+                    "Dossier déjà présent. Aucun remplacement.")
         md = folder / f"TE-{pid}.md"
         erreurs, _ = controler_texte(md, texte, pid, imposees=dossier["sources"])
         require(not erreurs, " • ".join(erreurs))
+        fichiers = {pid + "/calcul.json": (json.dumps(bilan, ensure_ascii=False, indent=2) + "\n").encode(),
+                    pid + "/lecture.md": rapports.reordonner(texte, rapports.LECTURE).encode(),
+                    pid + "/" + md.name: texte.encode()}
+        if args.reanalyse:
+            versions.ajouter(DATA, pid, ancien, "référence")
+            revision = versions.ajouter(DATA, pid, fichiers, "réanalyse")
+            print(revision, "• Référence inchangée. Relecture requise.", *bilan["avis"])
+            return
+        versions.ajouter(DATA, pid, fichiers, "référence")
         folder.mkdir(mode=0o700)
-        dump(folder / "calcul.json", bilan)
-        atomic(folder / "lecture.md", rapports.reordonner(texte, rapports.LECTURE))
-        atomic(md, texte)
+        for nom, contenu in fichiers.items():
+            atomic(DATA / nom, contenu)
         print(md, "• Arrêt avant dépôt. Relecture bénévole requise.", *bilan["avis"])
         return
     if args.cmd == "compare":

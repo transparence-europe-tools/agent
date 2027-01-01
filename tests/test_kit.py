@@ -102,6 +102,93 @@ class LocalKit(unittest.TestCase):
         text = text.replace("Dates de consultation à renseigner par le relecteur.", "")
         self.md.write_text(text, encoding="utf-8")
 
+    def test_reanalyse_versions_et_annotations(self):
+        self.analyse(with_fts=False)
+        self.md.write_text(self.md.read_text() + "\nNote locale à conserver.\n")
+        preuves = self.data / "preuves"
+        base = {p: p.read_bytes() for p in (*self.folder.iterdir(), *preuves.iterdir())}
+        args = ("analyse", ID, "--reanalyse", "--cordis", self.zip, "--fts", "2025=" + str(self.csv))
+        self.cli(*args)
+        self.assertEqual(base, {p: p.read_bytes() for p in base})
+        self.assertEqual(self.cli("state", ID).strip(), ID + " bloqué")
+        versions = self.data / "versions" / ID
+        self.assertNotIn("Note locale", (versions / "v000001" / ID / self.md.name).read_text())
+        self.assertEqual((versions / "v000002" / ID / self.md.name).read_bytes(), self.md.read_bytes())
+        self.assertIn("v000003", self.cli("versions", ID))
+        self.cli("check", ID, "--version", "3")
+        self.cli("check", ID, ok=False)
+        avant = {p: p.read_bytes() for p in versions.rglob("*") if p.is_file()}
+        self.cli(*args)
+        self.assertEqual(avant, {p: p.read_bytes() for p in avant})
+        self.assertIn("v000004", self.cli("versions", ID))
+        for v in ("v000003", "v000004"):
+            self.assertEqual(te.load(versions / v / ID / self.json.name)["limites"], [])
+            self.assertTrue((versions / v / "preuves" / (ID + ".md")).is_file())
+        self.assertEqual(te.load(self.data / "journal.json")["cumul"]["envoyes"], 0)
+
+    def test_reanalyse_fermee_aux_doublons_et_versions_alterees(self):
+        args = ("analyse", ID, "--reanalyse", "--cordis", self.zip)
+        self.cli(*args, ok=False)
+        self.assertFalse((self.data / "versions" / ID).exists())
+        self.analyse()
+        chemin = self.data / "versions" / ID
+        self.cli(*args, "--fts", "2025=" + str(self.home/"absent"), ok=False)
+        self.assertEqual(len(list(chemin.iterdir())), 1)
+        fichier = chemin / "v000001" / ID / self.json.name
+        fichier.write_bytes(fichier.read_bytes()+b" ")
+        self.cli(*args, ok=False)
+        self.cli("versions", ID, ok=False)
+        self.assertEqual(len(list(chemin.iterdir())), 1)
+        self.cli("check", ID)
+
+    def test_interruption_et_ancienne_reference(self):
+        from unittest.mock import patch
+        import versions
+        self.analyse()
+        historique = self.data / "versions" / ID
+        avant = {p: p.read_bytes() for p in historique.rglob("*") if p.is_file()}
+        with patch.object(versions.os, "rename", side_effect=OSError("arrêt simulé")):
+            with self.assertRaises(OSError):
+                versions.ajouter(self.data, ID, versions.capturer(self.data, ID), "réanalyse")
+        self.assertEqual(avant, {p: p.read_bytes() for p in historique.rglob("*") if p.is_file()})
+        self.assertFalse(list(historique.parent.glob(".preparation-*")))
+        (historique / ".DS_Store").touch()
+        self.cli("versions", ID)
+        self.cli("check", ID, "--version", "0", ok=False)
+        self.cli("check", ID, "--version", "2", ok=False)
+        self.cli("analyse", ID, "--cordis", self.zip, "--replace")
+        self.assertEqual(avant, {p: p.read_bytes() for p in avant})
+        self.assertIn("v000002", self.cli("versions", ID))
+
+    def test_preuve_orpheline_et_liste_locale(self):
+        p = self.data / "preuves"
+        p.mkdir(exist_ok=True)
+        piece = p / (ID + ".md")
+        piece.write_text("Ne pas écraser")
+        self.analyse(ok=False)
+        self.assertEqual(piece.read_text(), "Ne pas écraser")
+        piece.unlink()
+        self.analyse()
+        (self.data / "deja-traites.json").write_text(json.dumps([ID]))
+        self.cli("analyse", ID, "--cordis", self.zip, "--reanalyse", ok=False)
+        self.assertNotIn("v000002", self.cli("versions", ID))
+
+    def test_reanalyse_refuse_lien_et_depot_incertain(self):
+        self.ready()
+        dossier = self.data / "versions" / ID
+        (dossier / "v000002").symlink_to(self.home)
+        args = ("analyse", ID, "--cordis", self.zip, "--reanalyse")
+        self.cli(*args, ok=False)
+        (dossier / "v000002").unlink()
+        self.cli("approve", ID, "--reviewed")
+        self.cli("begin", ID)
+        self.cli(*args, ok=False)
+        self.cli("submitted", ID)
+        self.cli(*args, ok=False)
+        self.cli("confirm", ID, "--reference", "42")
+        self.cli(*args, ok=False)
+        self.assertFalse((dossier / "v000002").exists())
+
     def test_mission_et_comparaison_cordis(self):
         d = ROOT / "tests/fixtures"
         self.cli("analyse", ID, "--cordis", self.zip, "--fts", "2025=" + str(self.csv),

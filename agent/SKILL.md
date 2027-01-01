@@ -1,7 +1,7 @@
 ---
 name: transparence-europe
 description: Lire une mission de Transparence Europe, vérifier ses chiffres à partir des pièces et préparer un rapport local pour relecture humaine.
-version: "0.4.0-rc1"
+version: "0.4.0-rc2"
 ---
 
 # Vérification de fonds européens
@@ -24,9 +24,15 @@ Une contre-expertise se prépare à l’aveugle. Demande un fichier JSON de comp
 
 Les sources officielles de l’Union européenne et les URL citées dans la mission sont recevables comme pièces. Signale toute autre source pour relecture humaine. Ne prétends pas l’avoir ouverte. Ne télécharge pas de fichier volumineux sans accord, n’exécute aucune pièce ni aucun script distant. Une adresse inaccessible doit être déclarée comme telle. Sans pièce primaire consultée, explique le blocage et ne livre aucun rapport. Respecte la confidentialité des pièces et n’envoie pas les exports complets au fournisseur du modèle.
 
-Pour Horizon Europe, contrôle d’abord « sh lancer.sh state ID ». En présence d’un résultat antérieur, explique-le sans le remplacer. Utilise « sh lancer.sh analyse ID --mission FICHIER --cordis ARCHIVE --fts ANNEE=CSV --model MODELE ». Fournis au plus deux années par relevé. Indique le vrai modèle. Ajoute « --consulted-at INSTANT » seulement après lecture effective de la fiche officielle, heure et fuseau compris. Au besoin ajoute « --initial FICHIER ». Compare les pièces dans te-data/preuves aux chiffres de la mission. Distingue coût, plafond, engagements et montants consommés. Ne somme jamais deux fois une même référence. L’arrondi à l’euro est une hypothèse vérifiable, pas une preuve de concordance. Un retrait, une période manquante ou un avenant exigent une vérification.
+Pour Horizon Europe, contrôle d’abord « sh lancer.sh state ID ». Conserve tout résultat antérieur. Pour le recalcul demandé, applique le mode de réanalyse décrit ci-dessous. Utilise « sh lancer.sh analyse ID --mission FICHIER --cordis ARCHIVE --fts ANNEE=CSV --model MODELE ». Fournis au plus deux années par relevé. Indique le vrai modèle. Ajoute « --consulted-at INSTANT » seulement après lecture effective de la fiche officielle, heure et fuseau compris. Au besoin ajoute « --initial FICHIER ». Compare les pièces dans te-data/preuves aux chiffres de la mission. Distingue coût, plafond, engagements et montants consommés. Ne somme jamais deux fois une même référence. L’arrondi à l’euro est une hypothèse vérifiable, pas une preuve de concordance. Un retrait, une période manquante ou un avenant exigent une vérification.
 
 Pour une mission de comparaison d’estimations, utilise « sh lancer.sh rapport MISSION --pieces RELEVE ». Le relevé local doit provenir de sources réellement consultées. Vérifie les unités, la base de prix et la comparabilité. Utilise des centimes entiers. Ne recopie pas les valeurs de la mission en les présentant comme des mesures indépendantes. N’attribue pas automatiquement l’estimation totale à l’Union européenne.
+
+## Réanalyse locale sans remplacement
+
+Si le bénévole demande de refaire un dossier déjà analysé, vérifie son état et les doublons. Une réanalyse locale d’un brouillon ou d’un dossier bloqué est autorisée après ces contrôles. Une tentative incertaine, une validation active, un envoi confirmé ou un doublon interdit la reprise. Ne contourne aucun blocage. Un rapport bloqué peut être recalculé sans le soumettre.
+
+Utilise « sh lancer.sh analyse ID --reanalyse » avec les arguments habituels de la mission, du modèle et des pièces. Pour une infrastructure, ajoute « --reanalyse » à la commande rapport. N’utilise jamais « --replace » pour une réanalyse. Liste les versions avec « sh lancer.sh versions ID ». Pour une convention, vérifie la nouvelle copie avec « sh lancer.sh check ID --version N » où N est le numéro indiqué. Le contrôle sans numéro concerne seulement la référence. Les versions archivées restent réservées à la comparaison. Ne valide et ne dépose aucune copie.
 
 ## Remise au bénévole
 

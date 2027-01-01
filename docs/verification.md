@@ -65,3 +65,22 @@ Le bénévole contrôle la disponibilité et les doublons sur la plateforme. L�
 `python3 kit.py report` génère un rapport cumulatif à partir du journal SQLite local. L’adresse facultative se règle avec `python3 kit.py config --email "ADRESSE"` en remplaçant le paramètre par son adresse. Un fichier `rapport.eml` est alors préparé sans envoi. Pour désactiver cette option, utiliser `python3 kit.py config --email ""`. Les anciens brouillons restent sous votre contrôle.
 
 Pour repasser en lecture locale, utiliser `python3 kit.py config --mode local --no-automatic --url https://transparence-europe.eu`.
+
+## Retrouver les versions
+
+Demandez à Hermès « Réanalyse ce dossier en conservant les versions précédentes ». Pour une convention, le moteur ajoute `--reanalyse` à la commande `analyse`, avec les mêmes types de pièces. Pour un ouvrage, il ajoute cette option à `rapport`. Les contrôles des sources et les exigences de relecture restent les mêmes.
+
+- Le dossier de référence reste dans `te-data/ID`. Le statut affiché par `state` et les décisions de relecture concernent cette référence. Un recalcul ne réactive aucune autorisation et ne crée aucun envoi.
+- Les archives sont dans `te-data/versions/ID/v000001`, puis `v000002`, etc. Chaque répertoire contient le dossier, ses calculs et ses rapports. Pour les conventions, il comprend aussi les deux preuves. Le manifeste `version.json` enregistre les empreintes, le numéro, l’origine de la copie et sa date de création en UTC. La date de consultation des sources reste celle du relevé.
+- Le premier calcul est archivé. Les dossiers plus anciens sont copiés à la première reprise. Toute annotation ajoutée à la référence depuis sa dernière copie est conservée dans un numéro distinct. Chaque nouveau recalcul prend un numéro, même lorsque ses montants sont identiques.
+- Les copies servent à la consultation et à la comparaison. Pour annoter, travailler sur la référence ou sur une copie personnelle extérieure aux archives. Les archives ne donnent aucun droit de validation ou de dépôt. Conserver les exports sources séparément.
+- Une option historique `--replace` remplace explicitement la référence après archivage. Elle est incompatible avec `--reanalyse`. L’agent n’en a pas besoin pour recalculer. Une validation active, une tentative incertaine, un dépôt confirmé ou un doublon empêchent la reprise d’une convention.
+
+Pour les vérifications techniques, depuis le répertoire du kit, avec un identifiant fictif et un numéro à adapter au résultat de la première commande.
+
+```sh
+python3 kit.py versions 990000123
+python3 kit.py check 990000123 --version 2
+```
+
+La liste contrôle les empreintes et la succession des versions. Un dossier dont une pièce a été altérée doit être examiné. Un contrôle de version peut aussi signaler une limite documentaire ou un format ancien. Garder l’archive et utiliser une nouvelle réanalyse pour appliquer les contrôles actuels. Les empreintes locales ne remplacent pas une sauvegarde indépendante.
