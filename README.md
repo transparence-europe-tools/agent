@@ -4,6 +4,13 @@ Vérifiez un dossier de financement européen avec votre modèle habituel. Le pr
 
 ## Installer
 
+### [Ouvrir l’installation dans Hermès Desktop ↗](https://transparence-europe-tools.github.io/agent/)
+
+Cliquez sur le bouton de la page, puis confirmez **Installer** dans Hermès. Si l’ouverture directe est indisponible, utilisez l’adresse ci-dessous.
+
+<details>
+<summary><strong>Installer avec l’adresse du dépôt</strong></summary>
+
 1. Dans **Hermès Desktop**, ouvrez **Compétences** (ou **Capacités**) → **Plugins** → **Installer depuis Git**.
 2. Collez cette adresse dans **Dépôt** et cliquez sur **Examiner le dépôt**.
 
@@ -11,7 +18,11 @@ Vérifiez un dossier de financement européen avec votre modèle habituel. Le pr
    https://github.com/transparence-europe-tools/agent
    ```
 
-3. Vérifiez que le plugin s’appelle **te-benevoles**. Gardez l’activation cochée et cliquez sur **Installer**. Ouvrez ensuite **te-citoyen** dans la liste des agents. Si nécessaire, relancez Hermès Desktop.
+3. Vérifiez que le plugin s’appelle **te-benevoles**. Gardez l’activation cochée et cliquez sur **Installer**.
+
+</details>
+
+Après installation, ouvrez **te-citoyen**. Si Hermès le demande, relancez l’application. Le plugin est indépendant du catalogue Hermès.
 
 Choisissez votre modèle dans les réglages de **te-citoyen**. Dans le nouveau dialogue, essayez ce message.
 
