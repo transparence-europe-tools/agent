@@ -30,12 +30,12 @@ def prepare(home, state, preferences):
     if removed(base):
         return
     if dest.exists() or dest.is_symlink():
-        # Migration limitée à la génération précédente créée par ce plugin.
+        # Migration limitée aux versions précédentes créées par ce plugin.
         # Les préférences et les dossiers de travail ne font pas partie de la migration.
         if not state.get("created"):
             install(base, check_only=True)
             return
-        if install(base, migrate_from="0.2.0", probe=probe):
+        if install(base, migrate_from=("0.2.0", "0.3.0-rc1"), probe=probe):
             return
     else:
         if state.get("created"):

@@ -126,6 +126,28 @@ class Desktop(unittest.TestCase):
         settings.pop("automatic", None)
         self.settings.write_text(json.dumps(settings))
 
+    def test_migration_rc1_sans_perte(self):
+        self.previous("0.3.0-rc1")
+        before = self.settings.read_bytes()
+        self.activate()
+        self.assertEqual(self.settings.read_bytes(), before)
+        self.assertEqual(json.loads(self.stamp.read_text())["version"], importlib.import_module("te_test.install").VERSION)
+        self.assertEqual(len(list(self.dest.parent.glob(".te-backup-*"))), 1)
+
+    @unittest.skipUnless(sys.platform in {"darwin", "linux"}, "Lanceur POSIX")
+    def test_lanceur_hors_du_dossier_et_sans_python_systeme(self):
+        import subprocess
+        self.activate()
+        dossier = self.base.parent / ".hermes/hermes-agent/venv/bin"
+        dossier.mkdir(parents=True)
+        (dossier / "python").symlink_to(sys.executable)
+        env = {"HOME": str(self.base.parent), "PATH": "/inexistant"}
+        cmd = ["/bin/sh", str(self.dest / "skills/transparence-europe/lancer.sh")]
+        for arg, rc, text in [("selftest", 0, "39 bancs"), ("status", 0, "Mode local"), ("intrus", 2, "usage")]:
+            run = subprocess.run(cmd + [arg], env=env, cwd=self.base.parent, capture_output=True, text=True)
+            self.assertEqual(run.returncode, rc, run.stderr)
+            self.assertIn(text, run.stdout + run.stderr)
+
     def test_silent_setup_and_upgrade_keep_local_files(self):
         from contextlib import redirect_stdout
         from io import StringIO

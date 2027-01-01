@@ -1,5 +1,11 @@
 # Historique
 
+## 0.3.0-rc2
+
+- Sur macOS et Linux, le lanceur choisit un Python compatible avant le prévol. Il ne télécharge rien et s’arrête si aucun interpréteur compatible n’est disponible.
+- Les profils intacts 0.2.0 et 0.3.0-rc1 créés par le plugin sont reconnus lors de la mise à jour.
+- La procédure signale le changement de site et conserve les essais en local.
+
 ## 0.3.0-rc1 · 1er janvier 2027
 
 - Le profil contrôle le site, la durée de réservation, les noms, les sources et les dossiers à relire. La délégation du clic reste désactivée par défaut.

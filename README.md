@@ -4,6 +4,8 @@ Vérifiez un dossier de financement européen avec votre modèle habituel. Le pr
 
 ## Installer
 
+**Le site a changé.** Vous pouvez réaliser la démonstration et contrôler vos fichiers en local. La compatibilité du nouveau parcours de mission reste à vérifier. Gardez le mode local et ne réservez ni ne déposez de dossier avec cette version.
+
 ### [Ouvrir l’installation dans Hermès Desktop ↗](https://transparence-europe-tools.github.io/agent/)
 
 Dans Hermès, vérifiez que **te-benevoles** sera installé sur votre ordinateur. Cliquez sur **Installer**. Si le bouton ne fonctionne pas, utilisez l’adresse du dépôt ci-dessous.
@@ -47,7 +49,7 @@ Demandez à l’agent de préparer votre bilan. Il crée un fichier local et, si
 
 Fermez le profil **te-citoyen** et sa passerelle, puis sauvegardez vos dossiers de travail. Mettez à jour **te-benevoles** sur la machine et depuis le profil qui a servi à l’installation. Relancez Hermès.
 
-À l’activation, le plugin peut mettre à jour son profil **0.2.0** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
+À l’activation, le plugin peut mettre à jour son profil **0.2.0** ou **0.3.0-rc1** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
 
 ## Avant un vrai dossier
 
@@ -63,6 +65,6 @@ Le clic final vous revient par défaut. Même si vous autorisez explicitement un
 
 Vérifiez que le plugin est activé sur votre machine locale, puis ouvrez un nouveau dialogue. Une installation locale standard d’Hermès Desktop avec les plugins Python est nécessaire. Si Hermès signale que Git manque, suivez son aide d’installation. Si le profil est inconnu, modifié ou supprimé volontairement, ne forcez rien.
 
-Version 0.3.0-rc1 · Essais locaux hors ligne sur macOS. Le parcours en ligne reste à valider. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
+Version 0.3.0-rc2 · Essais locaux hors ligne sur macOS. Le parcours en ligne reste à valider. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
 
 [Guide de vérification](docs/verification.md) · [Tests](docs/premiers-essais.md) · [Méthode Vigilance](docs/ecarts-vigilance.md) · [Maintenance](docs/maintenance.md) · [Crédits](NOTICE.md)

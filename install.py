@@ -87,7 +87,7 @@ def install(base, *, check_only=False, update=False, probe=None, migrate_from=No
         fail_if(path.is_symlink() or getattr(path, "is_junction", lambda: False)(), "Lien non pris en charge : " + str(path))
     if migrate_from is not None:
         fail_if(check_only or update or probe is None, "Migration incorrecte")
-        update = check(dest).get("version") == migrate_from
+        update = check(dest).get("version") in migrate_from
         check_only = not update
     if check_only:
         fail_if(not dest.is_dir(), "Profil absent")
