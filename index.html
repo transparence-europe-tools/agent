@@ -24,6 +24,9 @@ strong{font-weight:670}
 ol{padding:0;list-style:none;counter-reset:item;display:grid;gap:14px;margin:24px 0}
 li{counter-increment:item;position:relative;padding-left:36px;line-height:1.55}
 li:before{content:counter(item);position:absolute;left:0;top:0;width:25px;height:25px;text-align:center;border-radius:50%;color:#036455;background:#e5f4f1;font-size:.9rem;font-weight:670}
+details{margin-top:16px;font-size:.95rem;color:#35566b;line-height:1.55}
+summary{cursor:pointer;color:#006459;font-weight:650}
+details p{margin:8px 0 0;font-size:.95rem}
 aside{border-top:1px solid #d9e6ea;padding-top:19px;font-size:.94rem;color:#35566b}
 aside p{font-size:.94rem}
 button{font:inherit;padding:9px 13px;border-radius:8px;border:1px solid #acc9c7;background:#f3f9f8;color:#07594f;font-weight:620;cursor:pointer}
@@ -42,13 +45,17 @@ footer{margin-top:17px;color:#456173;font-size:.86rem;line-height:1.55}
 </header>
 <section>
 <a class="btn" href="hermes://plugin/install?repo=transparence-europe-tools/agent&amp;enable=1">Ouvrir l’installation dans Hermès ↗</a>
+<details>
+<summary>Hermès est connecté à plusieurs machines ?</summary>
+<p>Dans les discussions, cliquez sur le nom de votre ordinateur (<b>Cet appareil</b> ou <b>This device</b>), puis sur <b>Passer à cette machine</b> (<i>Switch to this machine</i>) si l’option apparaît. Rouvrez ensuite le lien. Si Hermès propose un agent distant, annulez.</p>
+</details>
 <ol>
-<li>Autorisez l’ouverture d’Hermès. Vérifiez le nom <strong>te-benevoles</strong>, gardez l’activation cochée et cliquez sur <strong>Installer</strong>.</li>
-<li>Choisissez <strong>te-citoyen</strong> dans la liste des agents, puis votre modèle. Relancez Hermès si demandé.</li>
+<li>Autorisez l’ouverture d’Hermès. Vérifiez que <strong>te-benevoles</strong> s’installera sur <strong>votre ordinateur</strong>, puis cliquez sur <strong>Installer</strong>.</li>
+<li>Relancez Hermès si demandé. Choisissez <strong>te-citoyen</strong> dans la liste des agents, puis votre modèle.</li>
 <li>Dans le chat, demandez «&nbsp;Montre-moi la démo locale.&nbsp;»</li>
 </ol>
 <aside>
-<p><strong>Si le bouton ne s’ouvre pas</strong>, allez dans <b>Plugins → Installer depuis Git</b>. Collez cette adresse et cliquez sur <b>Examiner le dépôt</b>.</p>
+<p><strong>Si le bouton ne fonctionne pas</strong>, allez dans <b>Hermes Market → Plugins → Installer depuis Git</b> (<i>Install from Git</i>). Collez cette adresse et cliquez sur <b>Examiner le dépôt</b>.</p>
 <div class="address"><code id="repo">https://github.com/transparence-europe-tools/agent</code><button id="copy" type="button" aria-live="polite">Copier l’adresse</button></div>
 </aside>
 <footer>
