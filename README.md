@@ -6,19 +6,26 @@ Vérifiez un dossier de financement européen avec votre modèle habituel. Le pr
 
 ### [Ouvrir l’installation dans Hermès Desktop ↗](https://transparence-europe-tools.github.io/agent/)
 
-Cliquez sur le bouton de la page, puis confirmez **Installer** dans Hermès. Si l’ouverture directe est indisponible, utilisez l’adresse ci-dessous.
+Dans Hermès, vérifiez que **te-benevoles** sera installé sur votre ordinateur. Cliquez sur **Installer**. Si le bouton ne fonctionne pas, utilisez l’adresse du dépôt ci-dessous.
+
+<details>
+<summary><strong>Hermès est connecté à plusieurs machines ?</strong></summary>
+
+Si un agent distant est proposé, annulez. Dans les discussions, cliquez sur le nom de votre ordinateur (**Cet appareil** ou **This device**), puis sur **Passer à cette machine** (*Switch to this machine*) si l’option apparaît. Rouvrez le lien et vérifiez l’agent local indiqué dans **Installer pour l’agent**. Si la destination reste incertaine, annulez.
+
+</details>
 
 <details>
 <summary><strong>Installer avec l’adresse du dépôt</strong></summary>
 
-1. Dans **Hermès Desktop**, ouvrez **Compétences** (ou **Capacités**) → **Plugins** → **Installer depuis Git**.
+1. Dans **Hermès Desktop**, ouvrez **Hermes Market** → **Plugins** → **Installer depuis Git** (*Install from Git*). Selon la version, le menu peut s’appeler **Compétences** ou **Capacités**.
 2. Collez cette adresse dans **Dépôt** et cliquez sur **Examiner le dépôt**.
 
    ```text
    https://github.com/transparence-europe-tools/agent
    ```
 
-3. Vérifiez que le plugin s’appelle **te-benevoles**. Gardez l’activation cochée et cliquez sur **Installer**.
+3. Vérifiez le nom **te-benevoles** et la destination sur votre ordinateur. Gardez l’activation cochée et cliquez sur **Installer**.
 
 </details>
 
