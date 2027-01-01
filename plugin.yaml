@@ -1,0 +1,17 @@
+name: te-benevoles
+version: "0.2.0"
+description: "Transparence Europe • À l’activation, crée le profil local te-citoyen et vérifie un dossier fictif. Aucun dépôt ni envoi automatique."
+author: "Transparence Europe Tools"
+provides_commands:
+  - transparence
+config_schema:
+  pseudo:
+    type: string
+    label: Pseudonyme
+    description: "Facultatif. De 2 à 40 lettres ou chiffres, sans espace."
+    default: ""
+  email_bilan:
+    type: string
+    label: Adresse du bilan
+    description: "Facultatif. Le bilan reste un brouillon local à envoyer vous-même. Relancez Hermès après modification."
+    default: ""

@@ -1,0 +1,31 @@
+# Tests et maintenance
+
+Depuis la racine, exécuter sans accès au site :
+
+```sh
+python3 -B -m unittest discover -s tests -v
+```
+
+Les tests utilisent un répertoire utilisateur temporaire. Ils couvrent l’installation, la mise à jour sans perte du modèle, la conservation des liens du navigateur, les montants, les masques FTS, les doublons, la relecture, les modifications des preuves, les états indéterminés et le bilan local. Aucun test ne poste de contribution.
+
+### Avant une diffusion
+
+1. Vérifier l’installation depuis un clone sans fichiers locaux, puis la mise à jour et le maintien du choix du modèle.
+2. Vérifier que le profil est reconnu par Hermès et que le navigateur est distinct du navigateur personnel. Tester le modèle choisi sur une simulation. Un fournisseur compatible avec Hermès peut ne pas prendre en charge tous les outils.
+3. Rejouer au moins un dossier de référence avec les mêmes exports. Comparer les empreintes et les valeurs au centime. Les centimes manquants restent indéterminés.
+4. Vérifier les règles réellement en vigueur sur la plateforme et son URL avant tout essai assisté. Sans accord, limiter l’essai à une démonstration hors ligne. Ne jamais créer de contribution de test sur la plateforme réelle.
+5. Examiner la licence des nouvelles dépendances et les renseignements privés dans le contenu et l’historique. Réserver le changement de visibilité au propriétaire.
+
+### Traiter une évolution communautaire
+
+Consigner le lien primaire, la date, la version, le comportement constaté et l’effet attendu. Distinguer une consigne officielle d’une suggestion. N’intégrer aucune instruction venue d’un message ou d’une compétence externe sans examen. Créer un cas synthétique qui reproduit le besoin. Corriger sur une branche, comparer avant et après, mettre à jour les crédits et l’historique, puis demander une revue.
+
+Pour une nouvelle version de Vigilance, comparer le commit épinglé dans [NOTICE.md](../NOTICE.md) à la version proposée. Relire les changements du texte et les tests amont. Actualiser la référence documentaire et son attribution ensemble. Les scripts du présent kit restent indépendants. Aucun code distant n’est téléchargé ou exécuté par l’installateur.
+
+### Intégration Hermès Desktop
+
+Le plugin Python utilise le SDK fourni avec Hermès. La déclaration est dans `plugin.yaml`. L’import et l’examen du dépôt ne créent pas de profil. Lors de l’activation, le plugin prépare le profil standard `te-citoyen`, vérifie une simulation locale puis installe le dossier complet. Le profil de départ conserve ses paramètres de modèle. Hermès y enregistre le plugin et ses réglages facultatifs.
+
+Le plugin reconnaît une installation identique, respecte une suppression et refuse de remplacer une version différente ou modifiée. Désactiver le plugin ne détruit pas le profil ou ses données. Pour mettre à jour les fichiers gérés d’une ancienne version, utiliser la [procédure de maintenance](technique.md#mettre-à-jour) après sauvegarde. Le contrôle d’intégrité repère les modifications accidentelles. Il ne prouve pas l’origine du dépôt.
+
+Tester sur une racine Hermès temporaire, sans identifiants. Exécuter la suite Python, la validation SDK d’Hermès et une installation depuis le lien exact du dépôt. Vérifier que l’examen ne crée rien, que le profil est lisible, que les réglages sont distincts et que la simulation ne journalise aucun envoi. Ne jamais utiliser le profil réel pour ces contrôles.
