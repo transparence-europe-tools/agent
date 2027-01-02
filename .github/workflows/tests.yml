@@ -23,6 +23,12 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: ${{ matrix.python }}
+      - name: Préparer les deux tests d’extraction PDF avec Poppler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          command -v pdfinfo
+          command -v pdftotext
       - name: Vérifier le kit avec les seuls jeux fictifs
         run: |
           mkdir -p "$RUNNER_TEMP/profil-vide"
