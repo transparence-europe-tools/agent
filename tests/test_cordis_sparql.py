@@ -85,7 +85,24 @@ class Diagnostic(unittest.TestCase):
     def lancer(self, roles=None, projets=None, **kw):
         self.lire.side_effect = [reponse("projet", [self.projet] if projets is None else projets),
                                  reponse("roles", [self.a, self.b] if roles is None else roles)]
+        kw.setdefault("lire_fiche", True)
         return diagnostic.comparer(self.racine, PID, self.archive, **kw)
+
+    def test_sans_accord_pour_la_fiche_meme_si_le_graphe_repond(self):
+        self.lire.side_effect = [reponse("projet", [self.projet]), reponse("roles", [self.a, self.b])]
+        doc = diagnostic.comparer(self.racine, PID, self.archive)
+        self.assertEqual(doc["etat"], "contrôle partiel")
+        self.assertFalse(doc["limites"])
+        self.assertEqual(doc["fiche"]["etat"], "non consultée")
+        self.assertNotIn("tentative_utc", doc["fiche"])
+        self.assertNotIn("net_total", doc["fiche"])
+        self.assertEqual(doc["beneficiaires"]["bruts_compares"], 2)
+        self.assertFalse(doc["remise_autorisee"])
+        for option in (1, "oui", None):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                diagnostic.comparer(self.racine, PID, self.archive, lire_fiche=option)
+        self.lecture_fiche.assert_not_called()
+        self.assertEqual(self.lire.call_count, 2)
 
     def test_select_fixes_et_id_ascii(self):
         for pid in ('99999" } SERVICE', "０００００", "99999\n", "1234", "0" * 13, "+99999", " 99999"):
@@ -102,7 +119,9 @@ class Diagnostic(unittest.TestCase):
             self.assertNotRegex(texte, r"(?i)legalName|contact|email|isNet|SERVICE|INSERT|DELETE|UPDATE")
         self.assertNotIn("hasInvolvedParty", p)
         self.assertNotIn("hasTotalCost", r)
-        for chemin in ("e:hasInvolvedParty|^e:isInvolvedIn", "e:isFundedBy/e:hasBeneficiary",
+        self.assertIn("(e:isFundedBy|^e:funds) ?subvention", p)
+        for chemin in ("e:hasInvolvedParty|^e:isInvolvedIn", "e:hasBeneficiary|^e:isBeneficiaryOf",
+                       "?p (e:isFundedBy|^e:funds)/(e:hasPayment|^e:isPaymentOf) ?part",
                        "e:isRoleOf|^e:hasRole", "e:isRecipientOf|^e:hasRecipient"):
             self.assertIn(chemin, r)
         self.assertNotIn("?organisme a e:Organisation", r)
@@ -252,6 +271,38 @@ class Diagnostic(unittest.TestCase):
         with self.assertRaises(ValueError):
             eurio.decoder(PID, "projet", reponse("projet", [dict(self.projet, id="999998800")]))
 
+    def test_role_identifie_sans_part_liee_au_projet(self):
+        role_sans_part = {k: v for k, v in self.b.items() if k not in ("part", "montant", "valeur", "devise")}
+        resultat = self.lancer([self.a, role_sans_part])
+        self.assertEqual(resultat["etat"], "contrôle partiel")
+        self.assertEqual(resultat["beneficiaires"]["identifiants_rapproches"], 2)
+        self.assertEqual(resultat["beneficiaires"]["bruts_compares"], 1)
+        self.assertIsNone(resultat["beneficiaires"]["comparaisons"][1]["montant_eurio"])
+
+    def test_reponse_tronquee_meme_si_les_premieres_lignes_concordent(self):
+        for quantite in (201, 202):
+            doc = self.lancer([self.a, self.b] + [self.a] * (quantite - 2), actualiser=True)
+            self.assertEqual(doc["etat"], "contrôle partiel")
+            self.assertEqual(doc["beneficiaires"]["bruts_compares"], 0)
+            self.assertNotIn("lignes", doc["eurio"]["roles"])
+            self.assertFalse(list(self.dossier.glob("cache-*")))
+        projet = self.lancer(projets=[self.projet] * 8, actualiser=True)
+        self.assertNotIn("lignes", projet["eurio"]["projet"])
+        self.assertNotIn("roles", projet["eurio"])
+
+    def test_parametres_et_structures_inattendues(self):
+        for ident, cle in ((None, "projet"), (PID, []), (PID, "personnes")):
+            with self.subTest(ident=ident, cle=cle), self.assertRaises(ValueError):
+                eurio.requete(ident, cle)
+        for obsolete in (None, [], {}, {"head": {}, "results": {"bindings": []}}):
+            with self.assertRaises(ValueError):
+                eurio.decoder(PID, "projet", json.dumps(obsolete).encode())
+        doc = json.loads(reponse("projet", [self.projet]))
+        doc["results"]["bindings"][0]["cout"] = 3
+        with self.assertRaises(ValueError):
+            eurio.decoder(PID, "projet", json.dumps(doc).encode())
+        self.lire.assert_not_called()
+
     def test_couverture_partielle_et_zeros_explicites_chez_un_tiers(self):
         self.zip(a="100;100", b="0;0", fonction="thirdParty")
         self.a["valeur"] = "100"
@@ -279,7 +330,7 @@ class Diagnostic(unittest.TestCase):
         for erreur in (b'{"head":{}, "head":{}}', b"CONFIDENTIEL", b'{}'):
             self.lire.reset_mock()
             self.lire.side_effect = [erreur]
-            doc = diagnostic.comparer(self.racine, PID, self.archive)
+            doc = diagnostic.comparer(self.racine, PID, self.archive, lire_fiche=True)
             self.assertEqual(self.lire.call_count, 1)
             self.assertEqual(doc["etat"], "non vérifié")
             self.assertEqual(doc["beneficiaires"]["bruts_compares"], 0)
@@ -358,7 +409,7 @@ class Diagnostic(unittest.TestCase):
         for panne in (TimeoutError("CONFIDENTIEL"), cordis_http.Indisponible("CONFIDENTIEL")):
             self.lire.reset_mock()
             self.lire.side_effect = [panne]
-            doc = diagnostic.comparer(self.racine, PID, self.archive)
+            doc = diagnostic.comparer(self.racine, PID, self.archive, lire_fiche=True)
             self.assertEqual(self.lire.call_count, 1)
             self.assertEqual(doc["etat"], "contrôle partiel")
             self.assertEqual(doc["limites"], [])
@@ -366,7 +417,7 @@ class Diagnostic(unittest.TestCase):
             self.assertNotIn("CONFIDENTIEL", json.dumps(doc))
         self.lecture_fiche.return_value = fiche("60,24", "39,76")
         self.lire.side_effect = [TimeoutError()]
-        doc = diagnostic.comparer(self.racine, PID, self.archive)
+        doc = diagnostic.comparer(self.racine, PID, self.archive, lire_fiche=True)
         self.assertEqual(doc["etat"], "non vérifié")
 
     def test_html_texte_et_liens_sont_inertes(self):
@@ -391,7 +442,7 @@ class Diagnostic(unittest.TestCase):
         copie = ancien.read_bytes()
         self.zip(b="39.75;39.70")
         self.lire.reset_mock()
-        deux = diagnostic.comparer(self.racine, PID, self.archive)
+        deux = diagnostic.comparer(self.racine, PID, self.archive, lire_fiche=True)
         self.lire.assert_not_called()
         self.assertEqual(deux["origine"], "cache")
         self.assertEqual(premier["eurio"], deux["eurio"])

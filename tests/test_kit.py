@@ -1,4 +1,5 @@
 """Parcours hors ligne sur un profil temporaire, exports et preuves synthétiques."""
+from contextlib import closing
 import csv
 from datetime import datetime, timezone
 import hashlib
@@ -134,7 +135,7 @@ class LocalKit(unittest.TestCase):
         liste.unlink()
         self.ouvrage()
         for etat in ("indéterminé", "non confirmé", "validé", "confirmé"):
-            with sqlite3.connect(self.data / "journal.db") as db:
+            with closing(sqlite3.connect(self.data / "journal.db")) as db, db:
                 te.event(db, pid, etat)
             self.ouvrage("--reanalyse", ok=False)
         self.assertFalse((self.data / "versions" / pid / "v000002").exists())
@@ -332,14 +333,14 @@ class LocalKit(unittest.TestCase):
         self.assertIn(str(self.md), self.cli("remise", ID, "--reviewed"))
         self.cli("remise", ID, "--reviewed", ok=False)
         self.assertIn("rang 2", self.cli("decision", "990000876"))
-        with sqlite3.connect(self.data / "journal.db") as db:
+        with closing(sqlite3.connect(self.data / "journal.db")) as db, db:
             self.assertEqual(db.execute("select pid,position,kind from remises").fetchall(), [(ID, 1, "initial")])
             self.assertEqual(db.execute("select count(*) from attempts").fetchone()[0], 0)
 
     def test_remise_ouvrage_et_tirage_persistant(self):
         pid = "essai-007"
         self.assertNotIn(".md", self.ouvrage())
-        with sqlite3.connect(self.data / "journal.db") as db:
+        with closing(sqlite3.connect(self.data / "journal.db")) as db, db:
             for i in range(3):
                 te.event(db, str(990001000 + i), "confirmé")
             db.execute("insert into draws values(0,1,'test')")
@@ -352,16 +353,16 @@ class LocalKit(unittest.TestCase):
     def test_remise_refusee_ne_renouvelle_pas_le_tirage(self):
         pid = "essai-007"
         self.ouvrage()
-        with sqlite3.connect(self.data / "journal.db") as db:
+        with closing(sqlite3.connect(self.data / "journal.db")) as db, db:
             for i in range(3):
                 te.event(db, str(990001000 + i), "confirmé")
         (self.data / pid / "lecture.md").write_text("Modifié.")
         self.cli("remise", pid, ok=False)
-        with sqlite3.connect(self.data / "journal.db") as db:
+        with closing(sqlite3.connect(self.data / "journal.db")) as db, db:
             tirage = db.execute("select * from draws").fetchall()
             self.assertEqual(len(tirage), 1)
         self.cli("remise", pid, "--reviewed", ok=False)
-        with sqlite3.connect(self.data / "journal.db") as db:
+        with closing(sqlite3.connect(self.data / "journal.db")) as db, db:
             self.assertEqual(db.execute("select * from draws").fetchall(), tirage)
             self.assertEqual(db.execute("select count(*) from remises").fetchone()[0], 0)
 

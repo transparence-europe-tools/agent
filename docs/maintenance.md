@@ -16,6 +16,12 @@ La suite de tests du dépôt utilise uniquement des données fictives. Les véri
 python3 -B -m pytest -p no:cacheprovider -q --rootdir=. --confcutdir=. .
 ```
 
+### Modifier les guides communs
+
+Les textes de référence sont [la méthode](../agent/references/methode.md), [le guide des sources](../agent/references/sources.md) et [le format v6](../agent/references/format.md). Modifiez ces originaux et conservez les attributions. Le serveur local et Hermès les lisent directement. Le texte d’accueil et l’exemple fictif du prompt se trouvent dans le générateur.
+
+Depuis la racine, exécutez `python3 -B outils/synchroniser.py --write`, puis `python3 -B outils/synchroniser.py --check`. Le premier appel produit le prompt et les trois copies autonomes de la compétence portable. Le second détecte tout écart sans rien écrire. La suite vérifie aussi ce point, l’ordre des champs et des rubriques, ainsi que les références accessibles. Les deux fichiers SKILL.md restent courts et propres à leur environnement.
+
 ### Avant une diffusion
 
 1. Vérifier l’installation depuis un clone sans fichiers locaux, puis la mise à jour et le maintien du choix du modèle.
@@ -34,7 +40,7 @@ Pour une nouvelle version de Vigilance, comparer le commit épinglé dans [NOTIC
 
 Le plugin Python utilise le SDK fourni avec Hermès. La déclaration est dans `plugin.yaml`. L’import et l’examen du dépôt ne créent pas de profil. Lors de l’activation, le plugin prépare le profil standard `te-citoyen`, vérifie une simulation locale puis installe le dossier complet. Le profil de départ conserve ses paramètres de modèle. Hermès y enregistre le plugin et ses réglages facultatifs.
 
-Le plugin reconnaît une installation identique et respecte une suppression. Seul le plugin créateur peut migrer automatiquement un profil 0.2.0, 0.3.0-rc1, 0.3.0-rc2, 0.4.0-rc1, 0.4.0-rc2 ou 0.5.0-rc1 intact. La migration refuse une passerelle signalée par un verrou ou un fichier de processus. Elle teste le moteur et la simulation en espace temporaire, puis sauvegarde les fichiers remplacés dans un dossier `.te-backup-…` sous `~/.hermes/profiles/`. Le modèle, les préférences, le navigateur et `te-data`, y compris les dossiers, leurs versions et l’ancienne simulation, restent sur place. Les réglages facultatifs du plugin sont synchronisés lors des activations suivantes si la configuration est compatible. Une ancienne adresse ou une autorisation de dépôt automatique suspendent cette synchronisation et bloquent les missions. Vérifier l’état avec `/transparence` sur le profil d’installation. Seul le propriétaire décide de [revenir au mode local](verification.md#lire-une-mission). Ne pas modifier les réglages à sa place.
+Le plugin reconnaît une installation identique et respecte une suppression. Seul le plugin créateur peut migrer automatiquement un profil 0.2.0, 0.3.0-rc1, 0.3.0-rc2, 0.4.0-rc1, 0.4.0-rc2, 0.5.0-rc1 ou 0.6.0-rc1 intact. La migration refuse une passerelle signalée par un verrou ou un fichier de processus. Elle teste le moteur et la simulation en espace temporaire, puis sauvegarde les fichiers remplacés dans un dossier `.te-backup-…` sous `~/.hermes/profiles/`. Le modèle, les préférences, le navigateur et `te-data`, y compris les dossiers, leurs versions et l’ancienne simulation, restent sur place. Les réglages facultatifs du plugin sont synchronisés lors des activations suivantes si la configuration est compatible. Une ancienne adresse ou une autorisation de dépôt automatique suspendent cette synchronisation et bloquent les missions. Vérifier l’état avec `/transparence` sur le profil d’installation. Seul le propriétaire décide de [revenir au mode local](verification.md#lire-une-mission). Ne pas modifier les réglages à sa place.
 
 Désactiver le plugin ne détruit pas le profil ou ses données. Si le profil provient d’une installation manuelle, utiliser la [procédure de maintenance](technique.md#mettre-à-jour) après sauvegarde. En cas de modification locale du code, conserver les fichiers et examiner les différences avant toute intervention. Le contrôle d’intégrité repère les modifications accidentelles. Il ne prouve pas l’origine du dépôt.
 

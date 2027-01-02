@@ -53,7 +53,7 @@ class Suivi(unittest.TestCase):
 
     def lire(self, rapport, catalogue):
         self.lecture.side_effect = [rapport, catalogue]
-        doc = suivi.collecter(PID)
+        doc = suivi.collecter(PID, lire_fiche=True)
         numeros = {src["url"]: 2 for src in doc["sources"]}
         lignes = suivi.lignes(doc, numeros)
         erreurs = []
@@ -63,6 +63,19 @@ class Suivi(unittest.TestCase):
         self.assertFalse(check_md.possible_name(rendu), rendu)
         self.assertLessEqual(len(rendu), 500)
         return doc, rendu
+
+    def test_pas_de_page_avec_accord_absent_ou_ambigu(self):
+        doc = suivi.collecter(PID)
+        self.assertEqual(len(doc["limites"]), 2)
+        self.assertEqual(len(doc["sources"]), 2)
+        for source in doc["sources"]:
+            self.assertNotIn("tentative_utc", source)
+            self.assertIsNone(source["consultation_utc"])
+            self.assertIsNone(source["sha256"])
+        for option in (1, "oui", None):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                suivi.collecter(PID, lire_fiche=option)
+        self.lecture.assert_not_called()
 
     def test_deux_lectures_ciblees_et_provenance(self):
         doc, texte = self.lire(self.rapport, self.catalogue)

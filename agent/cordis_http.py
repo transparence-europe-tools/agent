@@ -73,6 +73,9 @@ def _corps(reponse, canal, fin, accepte, limite):
 
 
 def _get(cible, accepte, limite):
+    if not ((accepte == _HTML and re.fullmatch(r"/project/id/[0-9]{5,12}/(?:fr|reporting|results)", cible))
+            or (accepte == _MIME and cible.startswith(_CHEMIN + "?query="))):
+        raise ValueError("Chemin CORDIS interdit.")
     fin = monotonic() + DELAI
     try:
         connexion = HTTPSConnection(_HOTE, timeout=5)
@@ -94,11 +97,12 @@ def _get(cible, accepte, limite):
 
 
 def lire(requete: str) -> bytes:
-    """Les gabarits et identifiants sont validés par l'appelant. URL fixe, GET unique."""
-    if (not isinstance(requete, str)
-            or not re.match(r"\s*(?:PREFIX\s+\w*:\s*<[^>]+>\s*)*SELECT\b", requete, re.I)
-            or not re.search(r"\bLIMIT\s+[1-9][0-9]{0,3}\s*\Z", requete, re.I)
-            or re.search(r"\b(?:SERVICE|FROM|INSERT|DELETE|LOAD|CLEAR|DROP|CREATE|UPDATE)\b", requete, re.I)):
+    """Le transport refuse les requêtes libres, y compris les SELECT avec LIMIT."""
+    if __package__:
+        from . import eurio
+    else:
+        import eurio
+    if not eurio.autorisee(requete):
         raise ValueError("Lecture CORDIS non autorisée.")
     return _get(_CHEMIN + "?" + urlencode({"query": requete}), _MIME, TAILLE_MAX)
 
