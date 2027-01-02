@@ -35,7 +35,7 @@ def prepare(home, state, preferences):
         if not state.get("created"):
             install(base, check_only=True)
             return
-        if install(base, migrate_from=("0.2.0", "0.3.0-rc1", "0.3.0-rc2", "0.4.0-rc1", "0.4.0-rc2"), probe=probe):
+        if install(base, migrate_from=("0.2.0", "0.3.0-rc1", "0.3.0-rc2", "0.4.0-rc1", "0.4.0-rc2", "0.5.0-rc1"), probe=probe):
             return
     else:
         if state.get("created"):

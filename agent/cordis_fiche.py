@@ -1,4 +1,5 @@
 """Lecture de la fiche CORDIS française. Aucun texte libre, lien ou nom dans la projection."""
+from datetime import date
 from hashlib import sha256
 from html.parser import HTMLParser
 import re
@@ -144,13 +145,92 @@ def extraire(pid, corps):
     return {**page.budget, "organismes": page.lignes, "net_total": sum(o["net"] for o in page.lignes)}
 
 
-def controler(pid, fiche, export, limites):
+_MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+         "septembre", "octobre", "novembre", "décembre")
+_DATES = {"project__info-signature": ("signature", "Date de signature de la CE"),
+          "project__info-termination": ("resiliation", "Date de résiliation")}
+
+
+def _date_fr(texte):
+    m = re.fullmatch(r"([0-9]{1,2}) ([a-zéûô]{3,9}) ([0-9]{4})", texte.casefold())
+    if m and m[2] in _MOIS:
+        try:
+            return date(int(m[3]), _MOIS.index(m[2]) + 1, int(m[1])).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+class _Calendrier(HTMLParser):
+    """N'utiliser que le libellé et la date visibles dans leur bloc dédié."""
+
+    def __init__(self):
+        super().__init__()
+        self.valeurs = {"signature": None, "resiliation": None}
+        self.vus = set()
+        self.ignore = self.cle = None
+
+    def handle_starttag(self, tag, attrs):
+        if self.ignore:
+            return
+        if tag in ("script", "style", "template", "noscript", "iframe"):
+            self.ignore = tag
+        a = dict(attrs)
+        if self.cle:
+            if tag == "span" and self.etape == 0 and "c-project-info__label" in (a.get("class") or "").split():
+                self.etape = 1
+            elif tag != "br" or self.etape != 0:
+                self.etape = -1
+        elif tag == "div" and a.get("data-se") in _DATES:
+            self.cle, self.label = _DATES[a["data-se"]]
+            self.etape = -1 if self.cle in self.vus else 0
+            self.vus.add(self.cle)
+            self.valeurs[self.cle] = None
+            self.libelle, self.valeur = [], []
+        if self.cle and (len(a) != len(attrs) or "hidden" in a or a.get("aria-hidden") == "true"):
+            self.etape = -1
+
+    def handle_data(self, data):
+        if self.cle and not self.ignore:
+            if self.etape == 1:
+                self.libelle.append(data)
+            elif self.etape == 2:
+                self.valeur.append(data)
+            elif data.strip():
+                self.etape = -1
+
+    def handle_endtag(self, tag):
+        if self.ignore:
+            if self.ignore == tag:
+                self.ignore = None
+        elif self.cle:
+            if tag == "span" and self.etape == 1:
+                self.etape = 2
+            elif tag == "div":
+                if self.etape == 2 and " ".join("".join(self.libelle).split()) == self.label:
+                    self.valeurs[self.cle] = _date_fr(" ".join("".join(self.valeur).split()))
+                self.cle = None
+            elif tag != "br":
+                self.etape = -1
+
+
+def dates(corps):
+    """Lire les dates de la convention sans confondre échéance, clôture et résiliation."""
+    page = _Calendrier()
+    page.feed(corps.decode("utf-8-sig"))
+    page.close()
+    return page.valeurs
+
+
+def controler(pid, fiche, export, limites, *, calendrier=False):
     """Comparer les nets ligne à ligne même quand le total semble juste."""
     fiche.update(methode="GET", tentative_utc=eurio.maintenant().isoformat())
     try:
         corps = cordis_http.lire_fiche(pid)
         fiche.update(consultation_utc=eurio.maintenant().isoformat(), sha256=sha256(corps).hexdigest())
         fiche.update(extraire(pid, corps))
+        if calendrier:
+            fiche["calendrier"] = dates(corps)
     except (ValueError, OSError, AssertionError, OverflowError):
         limites.add("Fiche CORDIS indisponible, incomplète ou incohérente")
         return

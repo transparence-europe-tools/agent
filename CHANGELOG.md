@@ -1,5 +1,12 @@
 # Historique
 
+## 0.6.0-rc1
+
+- Préparer un dossier Horizon Europe à partir de la carte et du texte de mission. Télécharger les exports officiels sur demande et vérifier les dates et les empreintes.
+- Rechercher les références financières dans le libellé si le numéro de projet manque. Garder ces pistes à part et exiger leur confirmation.
+- Inclure au brouillon les résultats déclarés et les livrables recensés par CORDIS. Signaler les divergences de statut.
+- Accepter la mise à jour depuis un profil intact créé par la version 0.5.0-rc1 du plugin. Préserver les dossiers, le modèle et le choix du contrôle SPARQL.
+
 ## 0.5.0-rc1
 
 - Vérifier les contributions brutes du ZIP avec SPARQL et les contributions nettes sur la fiche CORDIS. Le contrôle est désactivé par défaut et disponible sur demande depuis Hermès Desktop.

@@ -149,7 +149,7 @@ def from_zip(archive, filename, needed, pid, *, regles=HORIZON, bom=None):
             yield from rows(stream, ";", needed, pid, bornes=True)
 
 
-def cordis(pid, path, limits, *, regles=HORIZON, observer=None):
+def cordis(pid, path, limits, *, regles=HORIZON, observer=None, convention=None):
     regles.valider()
     bom = []
     with zipfile.ZipFile(path) as z:
@@ -159,6 +159,9 @@ def cordis(pid, path, limits, *, regles=HORIZON, observer=None):
         require(mini <= len(projects) <= maxi and len(projects) == 1,
                 f"Convention absente ou ambiguë dans project.csv. Bornes {mini} à {maxi}.")
         (first, line), p = projects[0]
+        if convention is not None:
+            # Utilisation en mémoire seulement, sans conserver ni imprimer le texte libre.
+            convention.extend([p.get("acronym", "").strip(), p.get("title", "").strip()])
         ceiling = regles.montant(p["ecMaxContribution"], amount)
         cost = regles.montant(p["totalCost"], amount)
         people = []
@@ -214,7 +217,12 @@ def cordis(pid, path, limits, *, regles=HORIZON, observer=None):
                 pays=country if re.fullmatch("[A-Z]{2}", country) else "À vérifier")
 
 
-def read_fts(pid, pairs, limits):
+def read_fts(pid, pairs, limits, *, convention=None):
+    if __package__:
+        from .pistes_fts import Pistes
+    else:
+        from pistes_fts import Pistes
+    pistes = Pistes(identifier(pid), convention)
     sources, refs, years, per_year = [], {}, set(), {}
     arrondis, conflits = {}, set()
     for spec in pairs:
@@ -230,14 +238,12 @@ def read_fts(pid, pairs, limits):
                 require(row.get("Year", "").strip() in ("", year), "Millésime FTS incohérent.")
                 key = row["Project ID"].strip()
                 if key != pid:
-                    if key in ("", "N/A", "N/A - Not applicable") and any(
-                            re.search(r"(?<![A-Za-z0-9])" + pid + r"(?![A-Za-z0-9])", row.get(col, ""))
-                            for col in ("Subject of grant or contract", "Project Acronym")):
-                        limits.add("Piste textuelle FTS non confirmée")
+                    pistes.observer(year, line, row, FIELDS, amount)
                     continue
                 ref = row["Reference (Budget)"].strip()
                 if not re.fullmatch(r"[A-Za-z0-9._/-]{1,70}", ref) or ref.upper() in ("N/A", "NULL"):
                     limits.add("Référence budgétaire absente ou invalide")
+                    pistes.limites.add("Relevé FTS exact incomplet")
                     continue
                 vals = [amount(row[k], True) for k in FIELDS]
                 if None in vals:
@@ -262,33 +268,44 @@ def read_fts(pid, pairs, limits):
     # résidu unique ne peut être attribué à cette référence.
     for ref in conflits:
         arrondis.pop(ref, None)
+    if refs.keys() & pistes.autres:
+        limits.add("Référence budgétaire partagée avec une ligne hors cible")
     if not refs:
         limits.add("Aucun rapprochement FTS exact")
+    if pistes.lignes:
+        limits.add("Piste textuelle FTS non confirmée")
     ambiguous = any("FTS" in l or "budgétaire" in l for l in limits)
     totals = {label: None if ambiguous else sum(v["valeurs"][i] for v in refs.values())
               for i, label in enumerate(LABELS)}
     if len([y for y in per_year.values() if y]) > 1:
         limits.add("Plusieurs millésimes FTS à rapprocher séparément")
         totals = dict.fromkeys(LABELS)
-    return sources, dict(references=refs, par_annee=per_year, arrondis=arrondis, **totals)
+    rapport = dict(references=refs, par_annee=per_year, arrondis=arrondis, **totals)
+    if pistes.lignes:
+        rapport["piste"] = pistes.bilan(refs, conflits, LABELS)
+    return sources, rapport
 
 
 def provenance(instant):
     return dict(date_extraction_utc=instant.isoformat(), origine_authentifiee=False)
 
 
-def analyse(pid, path, pairs, model, demo=False):
+def analyse(pid, path, pairs, model, demo=False, *, collecte=False):
     identifier(pid)
     require(re.fullmatch(r"[\w./+: -]{1,60}", model) and model.strip(), "Nom de modèle invalide.")
     limits = set()
     path = Path(path)
     avant = source_etat(path)
-    c = cordis(pid, path, limits)
+    convention = []
+    c = cordis(pid, path, limits, convention=convention)
     verifier_cordis(c)
     sha_cordis = digest(path)
     source_stable(path, avant)
-    require(len(pairs) <= 2, "Deux millésimes FTS maximum par rapport, avec la source CORDIS.")
-    files, f = read_fts(pid, pairs, limits)
+    if collecte:
+        require(len(pairs) <= 3, "Trois millésimes maximum dans la collecte.")
+    else:
+        require(len(pairs) <= 2, "Deux millésimes FTS maximum par rapport, avec la source CORDIS.")
+    files, f = read_fts(pid, pairs, limits, convention=convention)
     if c["plafond"] is not None and f["revise"] is not None and c["plafond"] != f["revise"]:
         if f["revise"] - sum(f["arrondis"].values()) != c["plafond"]:
             limits.add("Engagement révisé et plafond à rapprocher")
@@ -345,6 +362,19 @@ def render(obj):
         notes.append(f"[{num}] Nature : {nature}. Version : empreinte {item['sha256'][:16]}. "
                      f"Extrait le {extraction}. {consultation}")
     renvois = ", ".join(f"[{i}]" for i in range(2, min(len(sources), 3)+1))
+    urls = [s["url"] for s in sources[:3]]
+    objectifs = "À compléter après lecture des objectifs, des livrables et des résultats. La date de fin ne prouve pas l'achèvement."
+    prudence = ("[1] Fiche à vérifier. Distinguer plafond, engagements, consommation et paiement final. "
+                "Vérifier conventions, avenants et couverture temporelle avant conclusion. Dates de consultation à renseigner par le relecteur.")
+    if "collecte" in obj:
+        if __package__:
+            from . import dossier_ue
+        else:
+            import dossier_ue
+        urls, notes, objectifs = dossier_ue.presentation(obj)
+        renvois = "[3]" if len(sources) > 1 else ""
+        prudence = ("[1] Vérifier les avenants et la ventilation datée. Demander le décompte final et les preuves "
+                    "de réception. Aucun montant consommé ne certifie un versement définitif.")
     cite = renvois or "Aucun export FTS fourni."
     calculs = []
     if f["revise"] is not None:
@@ -361,6 +391,12 @@ def render(obj):
                        f"({eur_fts(a)} + ({eur_fts(b)})) = {eur_fts(ecart)}. Arrondi à l’euro plausible, à confirmer.")
     if not renvois:
         detail = "Données manquantes."
+    if f.get("piste"):
+        if __package__:
+            from .dossier_ue import piste_texte
+        else:
+            from dossier_ue import piste_texte
+        calculs.append(piste_texte(f["piste"], cite))
     formule = "\n".join(calculs + notes)
     confiance = ("Faible, car des limites documentaires subsistent." if blocked else
                  "Moyen, car les calculs sont reproductibles mais les résultats restent à vérifier.")
@@ -401,14 +437,14 @@ Part payée: {pct}
 {formule}
 
 ## Objectifs et résultats
-À compléter après lecture des objectifs, des livrables et des résultats. La date de fin ne prouve pas l'achèvement.
+{objectifs}
 
 ## Pertinence et limites
 {scope}{caution}{rapprochement}
-[1] Fiche à vérifier. Distinguer plafond, engagements, consommation et paiement final. Vérifier conventions, avenants et couverture temporelle avant conclusion. Dates de consultation à renseigner par le relecteur.
+{prudence}
 
 ## Sources
-{rapports.lignes_urls([s["url"] for s in sources[:3]])}
+{rapports.lignes_urls(urls)}
 """
 
 
@@ -431,6 +467,10 @@ def check_files(folder, pid):
             last = doc.index(end) if end else len(doc)
             return [line for line in doc[first:last] if not line.startswith("Coordinateur: ")]
         require(segment(lines) == segment(expected), "Chiffre, statut ou source modifié. Refaire l’analyse.")
+    if "collecte" in obj:
+        def suivi(doc):
+            return doc[doc.index("## Objectifs et résultats"):doc.index("## Pertinence et limites")]
+        require(suivi(lines) == suivi(expected), "Synthèse documentaire modifiée. Refaire l’analyse.")
     for line in lines:
         if line not in expected:
             prose = re.sub(r"\[[12]\]|(?i:consult\w* le )\d{4}-\d{2}-\d{2}", "", line)
@@ -590,6 +630,36 @@ def remise_locale(db, args, old, folder, texte):
     print("Remise locale uniquement • aucun dépôt", md)
 
 
+def reference_analyse(db, args, dossier):
+    """Vérifié avant la première lecture distante et de nouveau sous verrou avant écriture."""
+    pid = identifier(args.id)
+    folder = DATA / pid
+    require(not folder.is_symlink(), "Lien de dossier refusé")
+    old, _ = state(db, pid)
+    preuves.check_duplicate(db, pid, DATA)
+    require(not dossier or dossier["id"] == pid, "Mission d’un autre dossier.")
+    require(not args.initial or dossier, "Mission obligatoire avant le signalement.")
+    en_cours = dossier and dossier.get("en_cours")
+    require(not en_cours or args.reanalyse, "Analyse en cours. Réanalyse locale uniquement.")
+    if args.reanalyse or args.replace:
+        source = db.execute("select fingerprint from events where pid=? and status in ('brouillon','bloqué') "
+                            "order by seq desc limit 1", (pid,)).fetchone()
+        require(source and old in ("bloqué", "brouillon", "désaccord", "absence vérifiée"),
+                "Dossier de référence absent ou état incompatible avec une réanalyse.")
+        ancien = versions.capturer(DATA, pid, empreinte=source[0], reconstruire=regenerer_reference)
+        if en_cours:
+            ref = lire_json(ancien[f"{pid}/{pid}.json"])
+            require(ref.get("type_mission") == dossier["type"] == "première analyse",
+                    "Type de la référence locale incompatible avec la carte.")
+        return ancien
+    libres = [DATA / "preuves" / (pid + ext) for ext in (".json", ".md")]
+    require(old == "nouveau" and not folder.exists() and not (DATA / "preuves").is_symlink()
+            and all(not p.exists() and not p.is_symlink() for p in libres)
+            and not versions.historique(DATA, pid),
+            "Dossier ou preuve déjà présent. Pour une copie indépendante, utiliser --reanalyse.")
+    return None
+
+
 def workflow(db, args, cfg):
     if args.cmd == "report":
         return report(db, cfg)
@@ -647,6 +717,7 @@ def workflow(db, args, cfg):
         return
     version = load(DATA.parent / ".te-install.json")["version"]
     if args.cmd == "rapport":
+        require(not args.dossier.get("carte"), "Carte CORDIS incompatible avec une infrastructure.")
         return rapport_ouvrage(db, args, version, old)
     if args.cmd == "check" and args.version is not None:
         racine = versions.choisir(DATA, pid, args.version)
@@ -680,24 +751,14 @@ def workflow(db, args, cfg):
         return
     require(old not in ("indéterminé", "non confirmé", "confirmé"), "Tentative incertaine ou dépôt déjà confirmé. Arrêt.")
     if args.cmd == "analyse":
-        dossier = mission.importer(args.mission, pid) if args.mission else None
-        require(not dossier or dossier["id"] == pid, "Mission d’un autre dossier.")
-        require(not args.initial or dossier, "Mission obligatoire avant le signalement.")
-        ancien = None
-        if args.reanalyse or args.replace:
-            source = db.execute("select fingerprint from events where pid=? and status in ('brouillon','bloqué') "
-                                "order by seq desc limit 1", (pid,)).fetchone()
-            require(source and old in ("bloqué", "brouillon", "désaccord", "absence vérifiée"),
-                    "Dossier de référence absent ou état incompatible avec une réanalyse.")
-            ancien = versions.capturer(DATA, pid, empreinte=source[0], reconstruire=regenerer_reference)
-            versions.historique(DATA, pid)
+        dossier = getattr(args, "dossier", None) or (mission.importer(args.mission, pid) if args.mission else None)
+        ancien = reference_analyse(db, args, dossier)
+        if hasattr(args, "collecte"):
+            require(ancien == args.avant, "Référence modifiée pendant la collecte.")
+            obj = args.collecte
         else:
-            libres = [DATA / "preuves" / (pid + ext) for ext in (".json", ".md")]
-            require(old == "nouveau" and not folder.exists() and not (DATA / "preuves").is_symlink()
-                    and all(not p.exists() and not p.is_symlink() for p in libres)
-                    and not versions.historique(DATA, pid),
-                    "Dossier ou preuve déjà présent. Pour une copie indépendante, utiliser --reanalyse.")
-        obj = analyse(pid, args.cordis, args.fts, args.model)
+            obj = analyse(pid, args.cordis, args.fts, args.model)
+            consultations(obj, args.consulted_at, args.fts_consulted_at)
         if dossier:
             c, f = obj["cordis"], obj["fts"]
             # La comparaison lit le fichier initial après le calcul CORDIS et FTS.
@@ -718,7 +779,6 @@ def workflow(db, args, cfg):
                 parts = [amount(x) for x in dossier["chiffres"]["contributions"]]
                 if parts != [e["net"] for e in c["organismes"]]:
                     obj["limites"].append("Répartition annoncée différente de l’export CORDIS")
-        consultations(obj, args.consulted_at, args.fts_consulted_at)
         obj["version_kit"] = version
         texte = render(obj)
         erreurs, _ = controler_texte(folder / ("TE-" + pid + ".md"), texte, pid, brouillon=True)
@@ -732,10 +792,16 @@ def workflow(db, args, cfg):
             dump(racine / pid / (pid + ".json"), obj)
             copie = versions.capturer(racine, pid)
         if ancien is not None:
-            require(ancien == versions.capturer(DATA, pid, empreinte=source[0], reconstruire=regenerer_reference),
+            require(ancien == reference_analyse(db, args, dossier),
                     "Dossier modifié en cours de calcul. Arrêt.")
             versions.ajouter(DATA, pid, ancien, "référence")
         revision = versions.ajouter(DATA, pid, copie, "réanalyse" if args.reanalyse else "référence")
+        if "collecte" in obj:
+            if __package__:
+                from . import dossier_ue
+            else:
+                import dossier_ue
+            dossier_ue.resume(obj)
         if args.reanalyse:
             print(revision.name, "•", "bloqué" if obj["limites"] else "brouillon",
                   "•", " • ".join(obj["limites"]) or "Relecture requise",
@@ -814,6 +880,15 @@ def main():
             inp.add_argument("--pieces", type=Path, required=True)
             inp.add_argument("--initial", type=Path)
             inp.add_argument("--reanalyse", action="store_true")
+    auto = sub.add_parser("analyser-mission", allow_abbrev=False,
+                          help="Brouillon depuis une copie locale et les seules sources UE")
+    auto.add_argument("fichier", type=Path, help="Carte ou copie de mission UTF-8, ou -")
+    auto.add_argument("--sources-ue", action="store_true", required=True,
+                      help="Autoriser la lecture des exports et des pages officielles pour ce dossier")
+    auto.add_argument("--sparql", action="store_true")
+    auto.add_argument("--reanalyse", action="store_true")
+    auto.add_argument("--initial", type=Path)
+    auto.add_argument("--model", default="Non précisé")
     sub.add_parser("start")
     tokens = sub.add_parser("tokens")
     tokens.add_argument("id")
@@ -954,6 +1029,14 @@ def main():
         print("Mode", conf["mode"], "• site", conf["url"] or "désactivé", "• pseudo configuré", bool(conf["pseudo"]),
               "• brouillon de courriel", bool(conf["email"]), "• automatique", conf["automatic"])
         return
+    if args.cmd == "analyser-mission":
+        require(not args.sparql or conf.get("sparql_enabled") is True,
+                "SPARQL désactivé. Autorisation locale et option --sparql requises.")
+        args.dossier = mission.importer(args.fichier)
+        args.id = identifier(args.dossier["id"])
+        args.replace = False
+        require(int(bool(args.initial)) + int(bool(args.dossier["initial"])) ==
+                int(args.dossier["type"] == "contre-expertise"), "Vérifier le signalement initial.")
     require(not (DATA / "journal.db").is_symlink(), "Lien de journal refusé")
     db = sqlite3.connect(DATA / "journal.db", timeout=3)
     try:
@@ -963,6 +1046,17 @@ def main():
             garde.init(db)
             preuves.init(db)
             mesures.init(db)
+            if args.cmd == "analyser-mission":
+                if __package__:
+                    from . import dossier_ue
+                else:
+                    import dossier_ue
+                args.avant = reference_analyse(db, args, args.dossier)
+                # Ne pas bloquer le journal le temps des téléchargements.
+                db.commit()
+                args.collecte = dossier_ue.collecter(DATA, args.dossier, args.model, args.sparql)
+                db.execute("begin immediate")
+                args.cmd = "analyse"
             output = io.StringIO()
             failure = None
             # Conserver le tirage même si la remise est refusée et l’action annulée.

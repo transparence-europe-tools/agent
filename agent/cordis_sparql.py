@@ -143,7 +143,7 @@ def _dossier(data, pid):
     return dossier
 
 
-def comparer(data, pid, archive, consultation=None, actualiser=False):
+def comparer(data, pid, archive, consultation=None, actualiser=False, *, calendrier=False):
     te.identifier(pid)
     limites = set()
     fiche = {"url": f"https://cordis.europa.eu/project/id/{pid}/fr"}
@@ -151,7 +151,7 @@ def comparer(data, pid, archive, consultation=None, actualiser=False):
     export = _export(pid, archive, limites)
     dossier = _dossier(data, pid)
     avertissements = set()
-    cordis_fiche.controler(pid, fiche, export, limites)
+    cordis_fiche.controler(pid, fiche, export, limites, calendrier=calendrier)
     lot, origine, erreur = eurio.consulter(pid, dossier, actualiser, avertissements)
     if erreur:
         limites.add(erreur)

@@ -180,6 +180,35 @@ class Desktop(unittest.TestCase):
         self.assertEqual(len(list(self.dest.parent.glob(".te-backup-*"))), 1)
         self.assertIn("SPARQL désactivé", desktop.status_text(self.base))
 
+    def test_migration_050_rc1_garde_sparql_et_historique(self):
+        installer = importlib.import_module("te_test.install")
+        with patch.object(installer, "VERSION", "0.5.0-rc1"):
+            self.activate(cordis_sparql="oui", pseudo="Citoyen")
+        ancien = (self.dest / installer.STAMP).read_bytes()
+        config = self.dest / "config.yaml"
+        config.write_text("model: local")
+        (self.data / "journal.db").write_bytes(b"historique")
+        ident = "990000123"
+        dossier = self.data / ident
+        dossier.mkdir()
+        (dossier / "lecture.md").write_text("Annotation locale")
+        versions = importlib.import_module("te_test.agent.versions")
+        for origine in ("référence", "réanalyse"):
+            versions.ajouter(self.data, ident, {f"{ident}/TE-{ident}.md": origine.encode()}, origine)
+        avant = installer.hashes(self.data)
+        with patch("socket.socket", side_effect=AssertionError("Réseau interdit")):
+            self.activate()
+            self.activate(cordis_sparql="")
+        self.assertEqual(installer.check(self.dest)["version"], installer.VERSION)
+        self.assertTrue((self.dest / installer.SKILL / "dossier_ue.py").is_file())
+        self.assertEqual(config.read_text(), "model: local")
+        self.assertEqual(installer.hashes(self.data), avant)
+        self.assertEqual(len(versions.historique(self.data, ident)), 2)
+        self.assertTrue(json.loads(self.settings.read_text())["sparql_enabled"])
+        self.assertIn("SPARQL autorisé sur demande", desktop.status_text(self.base))
+        sauvegardes = list(self.dest.parent.glob(".te-backup-*/.te-install.json"))
+        self.assertEqual([p.read_bytes() for p in sauvegardes], [ancien])
+
     def test_cordis_facultatif_sans_connexion(self):
         with patch("socket.socket", side_effect=AssertionError("Réseau interdit")):
             self.activate(cordis_sparql="")
@@ -211,6 +240,21 @@ class Desktop(unittest.TestCase):
         self.assertIs(module.te, importlib.import_module("te_test.agent.te"))
         self.assertIs(module.eurio.te, module.te)
         self.assertIs(module.cordis_fiche.eurio, module.eurio)
+
+    def test_sources_ue_import_paquet_du_plugin(self):
+        dossier = importlib.import_module("te_test.agent.dossier_ue")
+        moteur = importlib.import_module("te_test.agent.te")
+        self.assertIs(dossier.te, moteur)
+        for nom in ("exports_ue", "resultats_cordis"):
+            module = importlib.import_module("te_test.agent." + nom)
+            self.assertIs(getattr(dossier, nom), module)
+            self.assertIs(module.te, moteur)
+        # Les tests CLI peuvent avoir déjà chargé un module homonyme hors du plugin.
+        pistes = importlib.import_module("te_test.agent.pistes_fts")
+        with patch.object(pistes, "Pistes", wraps=pistes.Pistes) as constructeur:
+            _, bilan = moteur.read_fts("990000123", [], set())
+        constructeur.assert_called_once_with("990000123", None)
+        self.assertIsNone(bilan["revise"])
 
     def test_migration_rc1_sans_perte(self):
         self.previous("0.3.0-rc1")

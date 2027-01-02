@@ -33,6 +33,74 @@ def _path(folder, name):
     return path
 
 
+def _piste_fts(piste, eur):
+    def chiffres(valeurs):
+        return " · ".join(re.sub(r"(?<=\d)[ \u00a0\u202f](?=\d)", "", eur(n)) for n in valeurs)
+
+    autre = f" en {piste['annee_exacte']}" if piste["annee_exacte"] else ""
+    lignes = ["", "## Piste FTS indicative", "",
+              f"Lignes repérées par libellé · {piste['lignes']}. Corroboration{autre} · {piste['corroboration']}.",
+              "Ces montants ne confirment aucun paiement. Ne pas les additionner au relevé exact."]
+    lignes.extend("- " + motif for motif in piste["limites"])
+    groupes = piste.get("par_annee", {piste["annee"]: piste["references"]})
+    for annee, refs in groupes.items():
+        lignes += ["", f"Millésime {annee} · initial, variation, révisé, consommé."]
+        for ref, detail in refs.items():
+            positions = ", ".join(str(n) for _, n in detail["lignes"])
+            libelle = f"- {ref} · lignes {positions}"
+            if piste["revise"] is not None:
+                libelle += " · " + chiffres(detail["valeurs"])
+            lignes.append(libelle)
+    if piste["revise"] is not None:
+        totaux = chiffres(piste[k] for k in ("initial", "variation", "revise", "consomme"))
+        lignes.append(f"- Total indicatif après dédoublonnage · {totaux}")
+    else:
+        lignes.append("Total indicatif indéterminé.")
+    return lignes
+
+
+def _collecte(obj, eur):
+    if __package__:
+        from . import dossier_ue
+        from . import resultats_cordis
+    else:
+        import dossier_ue
+        import resultats_cordis
+
+    collecte, diag, suivi = obj["collecte"], obj["diagnostic"], obj["suivi"]
+    lignes = ["", "## Collecte documentaire", "",
+              f"- Empreinte de la mission · {collecte['mission_sha256'] or 'inconnue'}",
+              f"- Signature · {collecte['signature'] or 'inconnue'}. "
+              f"Résiliation · {collecte['resiliation'] or 'inconnue'}."]
+
+    def citer(nom, source):
+        instant = source.get("consultation_utc") or "consultation inconnue"
+        empreinte = source.get("sha256") or "empreinte inconnue"
+        lignes.append(f"- {nom} · {source['url']} · {instant} · {empreinte}")
+
+    if collecte["catalogue"]:
+        citer("Catalogue FTS", collecte["catalogue"])
+    lignes.append("- SPARQL · " + diag.get("origine", "inconnue"))
+    for cle, source in diag["eurio"].items():
+        citer("SPARQL " + cle, source)
+    n = len(obj["cordis"]["organismes"])
+    bilan = dossier_ue.bilan(diag)
+    lignes.append(f"- Nets concordants entre fiche et ZIP · {bilan['nets']} sur {n}.")
+    if "beneficiaires" in diag:
+        lignes.append(f"- Bruts comparés entre SPARQL et ZIP · {bilan['compares']} sur {n}. "
+                      f"Écarts observés · {bilan['differents']}.")
+        if bilan["differents"]:
+            lignes.append(f"- Écarts positifs et négatifs sans cumul · {eur(bilan['positifs'])} "
+                          f"et {eur(bilan['negatifs'])}.")
+    for motif in collecte["echecs"] + diag["limites"] + diag["avertissements"] + suivi["limites"]:
+        lignes.append("- " + motif)
+    lignes += ["", "### Rapport périodique et livrables", ""]
+    numeros = {source["url"]: i for i, source in enumerate(suivi["sources"], 1)}
+    for source in suivi["sources"]:
+        citer(f"[{numeros[source['url']]}] {source['etat']}", source)
+    return lignes + [""] + resultats_cordis.lignes(suivi, numeros)
+
+
 def fiche(obj, version, eur):
     """Distinguer la lecture effective des fichiers et la déclaration du navigateur."""
     pid, c, f = obj["id"], obj["cordis"], obj["fts"]
@@ -40,6 +108,10 @@ def fiche(obj, version, eur):
     sources = [dict(item, lecture_locale_utc=instant, nature="export fourni") for item in obj["sources"]]
     sources.append({"url": f"https://cordis.europa.eu/project/id/{pid}/fr",
                     "consultation_declaree": obj.get("consultation"), "nature": "fiche en ligne"})
+    if "collecte" in obj:
+        for item in sources[:-1]:
+            item["nature"] = "export · " + item.get("origine", "origine inconnue")
+        sources[-1]["sha256"] = obj["diagnostic"]["fiche"].get("sha256")
     verdict = "Bloqué" if obj["limites"] else "Calcul concordant, relecture requise"
     calcul = dict(unite="centime EUR", plafond=c["plafond"], cout=c["cout"], net=c["net"],
                   ecart=c["ecart"], formule="plafond moins somme des contributions nettes",
@@ -61,6 +133,8 @@ def fiche(obj, version, eur):
               "L’origine des fichiers fournis reste à vérifier."]
     for item in sources:
         label = item.get("sha256") or item.get("consultation_declaree") or "consultation inconnue"
+        if "collecte" in obj and item.get("sha256"):
+            label += " · " + (item.get("consultation_declaree") or "consultation inconnue")
         lines.append(f"- {item['nature']} · {item['url']} · {label}")
     lines += ["", "## Refaire le calcul", "", f"Projet CORDIS · lignes {c['ligne_debut']} à {c['ligne']}."]
     for o in calcul["contributions"]:
@@ -77,6 +151,11 @@ def fiche(obj, version, eur):
                          f"Publié moins calculé = {eur(total)} − {eur(a + b)} = {eur(ecart)}.")
             if ref in f.get("arrondis", {}):
                 lines.append("  - Compatible avec un arrondi à l’euro, à vérifier dans la source.")
+    if "piste" in f:
+        lines.extend(_piste_fts(f["piste"], eur))
+    if "collecte" in obj:
+        doc.update({k: obj[k] for k in ("collecte", "diagnostic", "suivi")})
+        lines.extend(_collecte(obj, eur))
     lines += ["", "Aucune conclusion sur la régularité du projet.", ""]
     return {"json": _json(doc), "md": "\n".join(lines).encode()}
 

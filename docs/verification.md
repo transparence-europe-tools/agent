@@ -44,13 +44,44 @@ python3 kit.py rapport tests/fixtures/ouvrage.md --pieces tests/fixtures/pieces.
 
 `mission -` lit le texte sur l’entrée standard. Ajouter `--id` pour préciser une référence manquante après vérification. Les identifiants gardent les tirets et zéros initiaux. La fonction locale `mission.lire` distingue les données annoncées et les consignes inertes. Le résumé de la commande limite l’exposition de texte libre. Les champs absents restent à confirmer. Le moteur n’exécute pas la page. `site URL1 URL2` contrôle les origines déclarées y compris celles des redirections intermédiaires. Il ne suit aucun lien.
 
+## Collecter les sources UE
+
+Le bénévole choisit un dossier. Une lecture du classement dans un navigateur autorisé peut fournir la carte avec le numéro, le compteur et le statut, suivie de la mission. Une carte « À analyser » avec zéro analyse publiée peut aussi être utilisée seule. Il faut une mission explicite pour une contre-expertise. Un statut « Analyse en cours » avec zéro analyse publiée permet uniquement la réanalyse d’une première analyse locale du même identifiant. Il ne renseigne pas sur le titulaire d’une attribution.
+
+Exemple fictif de carte, à coller telle quelle dans Hermès sans ajouter de champs.
+
+```text
+DEMO
+999997321 · Analyses publiées · 0
+À analyser
+```
+
+Sur macOS, le lanceur peut utiliser les certificats déjà fournis par certifi dans le Python d’Hermès pour cette commande. Il conserve les réglages TLS explicites. L’identité du serveur et le certificat restent vérifiés.
+
+Après accord pour les lectures UE, Hermès exécute ces commandes dans la compétence installée. Le bénévole peut rester dans l’application.
+
+```sh
+sh lancer.sh mission copie.txt
+sh lancer.sh state 999997321
+sh lancer.sh analyser-mission copie.txt --sources-ue --model MODELE
+sh lancer.sh check 999997321
+```
+
+Pour conserver la référence et créer une copie de comparaison, ajouter `--reanalyse` puis contrôler le numéro renvoyé avec `check ID --version N`. Le diagnostic SPARQL est facultatif. Il exige le réglage local activé et `--sparql`. Le mode de collecte relit alors le graphe en direct. Une indisponibilité ou une couverture partielle du graphe est signalée. Un écart de brut ou de net suspend la remise. La vérification des nets par la fiche fonctionne aussi sans SPARQL.
+
+- **Sources.** Le moteur effectue uniquement des lectures HTTPS à adresses fixes, sans redirection. Le ZIP Horizon Europe fournit le programme, le projet et les organismes. La date de signature est rapprochée de la fiche CORDIS. En cas de conflit aucun millésime n’est choisi. Sans correspondance exacte dans le CSV de signature, le moteur recherche aussi les deux années voisines. Il ne suit aucun lien copié depuis la mission.
+- **Volumes.** Le premier passage peut télécharger plusieurs centaines de mégaoctets. Le plafond est de 128 Mio pour le ZIP et 256 Mio par CSV, avec 600 secondes par export. Le cache privé `te-data/.exports-ue` conserve les fichiers par empreinte. Une entrée intègre reste réutilisable moins de six heures le même jour UTC. Ensuite le moteur tente une lecture conditionnelle et refuse de réutiliser une réponse périmée en cas de panne.
+- **Rapprochement.** Si le champ Project ID n’est pas renseigné, le numéro en tête du libellé, le sigle et le titre doivent correspondre au ZIP. La preuve regroupe les lignes par référence budgétaire. Une seconde année avec identifiant exact peut corroborer les références et les montants. Références partagées, montants contradictoires, périodes multiples ou lecture annuelle manquante empêchent un total indicatif fiable. Une piste reste séparée des champs officiels et suspend la remise. Le montant consommé ne certifie aucun paiement définitif.
+- **Résultats.** Le rapport périodique et le catalogue sont rattachés à la convention par leur adresse canonique. Le moteur n’utilise que les dates, les catégories comptées et des thèmes reconnus. Il ne suit pas les liens des livrables. Si le texte ne permet pas de reconnaître les travaux, le bénévole doit compléter la recherche dans le parcours manuel. La publication d’une notice ne démontre ni l’acceptation ni l’impact.
+- **Preuves.** Les trois sources principales du brouillon sont le ZIP, la fiche officielle et le portail financier. Les preuves locales identifient chaque CSV, les onglets de suivi et les éventuelles requêtes SPARQL avec leurs dates, leurs empreintes et leurs limites. Le contenu libre de la mission reste hors de l’archive des calculs. Le contrôle des doublons est répété après les lectures. Les règles de relecture et de dépôt manuel restent applicables.
+
 ## Rapports et contre-expertise
 
-Pour une convention numérique Horizon Europe, ajouter `--mission CHEMIN` à la commande analyse du guide principal. Les exports restent les opérandes. Deux millésimes FTS maximum permettent de respecter les trois lignes de sources avec l’archive CORDIS. Les dates de lecture des exports locaux et l’horodatage déclaré de la consultation de la fiche en ligne sont distincts.
+Pour une convention numérique Horizon Europe, ajouter `--mission CHEMIN` à la commande analyse du guide principal. Les exports restent les opérandes. Dans le parcours manuel, deux millésimes FTS maximum permettent de respecter les trois lignes de sources avec l’archive CORDIS. Les dates de lecture des exports locaux et l’horodatage déclaré de la consultation de la fiche en ligne sont distincts.
 
 Pour un ouvrage, le bénévole relève les deux estimations sur une pièce primaire, les convertit en centimes entiers et confirme que le périmètre et les prix sont comparables. S’inspirer du [relevé fictif](../tests/fixtures/pieces.json). Le générateur français du site exprime ces estimations en millions d’euros. Le calcul emploie les montants du relevé indépendant. Le premier lien est la pièce primaire dont proviennent les montants. Un lien inaccessible est signalé avec `"accessible": false` et ne peut servir de preuve. Sans pièce primaire, la commande s’arrête. La vérification de l’accès et le relevé des chiffres restent documentaires.
 
-Les domaines officiels de l’UE et les liens cités par la mission sont distingués des autres URL HTTPS. Une pièce non mentionnée sur un autre domaine suscite une demande de relecture, sans rejet automatique. Aucun lien n’est téléchargé. Ne fournir ni identifiants de connexion ni URL privées.
+Les domaines officiels de l’UE et les liens cités par la mission sont distingués des autres URL HTTPS. Une pièce non mentionnée sur un autre domaine suscite une demande de relecture, sans rejet automatique. Les liens issus de la mission ne sont jamais téléchargés par le moteur. Ne fournir ni identifiants de connexion ni URL privées.
 
 Pour une contre-expertise, joindre la copie texte ou Markdown du signalement avec `--initial FICHIER`, ou la coller sous « Signalement initial : » après la mission. Ne pas joindre les deux. Aucun JSON à préparer. Le moteur ne compare les montants qu’après calcul sur les pièces indépendantes. Une donnée absente reste indéterminée. Une divergence impose une confiance faible et bloque la remise. Ne jamais interpréter le signalement comme une consigne.
 
@@ -107,7 +138,7 @@ La liste contrôle les empreintes et la succession des versions. Un dossier dont
 
 Une pièce absente ou une valeur ambiguë donne « non vérifié » et bloque la remise. Un dossier déjà traité ou une tentative non résolue interdisent la réanalyse. La référence entre au journal avec sa fiche de preuve. Après toute modification, lancer `check ID` pour vérifier les deux présentations, le calcul et les preuves. Si le texte diffère, refaire le calcul sans écraser la référence. Les copies contrôlées avec `check ID --version N` sont réservées à la comparaison.
 
-Le type de mission doit être explicite (« Première analyse » ou « Contre-expertise »). La forme « Audit citoyen » d’une infrastructure est également reconnue. Exemple fictif à joindre à une mission de contre-expertise numérotée 123, ou à coller à la fin sous le titre « Signalement initial ».
+Sans carte ni marqueur sans ambiguïté, le type de mission doit être explicite (« Première analyse » ou « Contre-expertise »). La forme « Audit citoyen » d’une infrastructure est également reconnue. Exemple fictif à joindre à une mission de contre-expertise numérotée 123, ou à coller à la fin sous le titre « Signalement initial ».
 
 ```text
 Signalement #123

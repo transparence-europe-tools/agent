@@ -712,7 +712,8 @@ class LocalKit(unittest.TestCase):
 
     def test_deux_exports_cites_quatre_lignes_fts(self):
         annee = self.home / "annee.csv"
-        annee.write_text(self.csv.read_text().replace(ID, "999993333"))
+        # La seconde convention est indépendante, sa référence ne doit pas être partagée.
+        annee.write_text(self.csv.read_text().replace(ID, "999993333").replace("AB.1", "CD.2"))
         self.cli("analyse", ID, "--cordis", self.zip, "--fts", "2024=" + str(annee),
                  "--fts", "2025=" + str(self.csv), "--consulted-at", "2025-04-01T09:30:00Z",
                  "--fts-consulted-at", "2024=2025-03-31T12:00:00Z",
@@ -721,6 +722,15 @@ class LocalKit(unittest.TestCase):
         self.cli("check", ID)
         change = self.md.read_text().replace("[2], [3] Millésimes", "Millésimes")
         self.assertIn("Chiffre sans renvoi", str(te.controler_texte(self.md, change, ID)[0]))
+
+    def test_reference_partagee_entre_annees_et_projets(self):
+        autre = self.home / "autre.csv"
+        autre.write_text(self.csv.read_text().replace(ID, "999993333"))
+        self.cli("analyse", ID, "--cordis", self.zip, "--fts", "2024=" + str(autre),
+                 "--fts", "2025=" + str(self.csv))
+        doc = te.load(self.json)
+        self.assertIn("Référence budgétaire partagée avec une ligne hors cible", doc["limites"])
+        self.assertTrue(all(doc["fts"][k] is None for k in te.LABELS))
 
     def test_years_are_not_added_blindly(self):
         obj = te.analyse(ID, self.zip, ["2024=" + str(self.csv), "2025=" + str(self.csv)], "test")

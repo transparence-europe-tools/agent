@@ -43,12 +43,20 @@ Dans les réglages du plugin **te-benevoles** du profil d’installation, chacun
 
 Demandez à l’agent de préparer votre bilan. Il crée un fichier local et, si vous avez indiqué une adresse, un **brouillon à envoyer vous-même**. Vérifiez le destinataire à chaque fois.
 
+## Préparer une mission Horizon Europe
+
+Dans **te-citoyen**, collez la carte du [classement](https://transparence-europe.eu/?lang=fr&view=audit) et le texte de la mission choisie. Demandez ensuite à Hermès de récupérer les pièces.
+
+> Prépare ce dossier avec les sources officielles de l’UE. Tu peux télécharger les fichiers. Vérifie les montants, résume les résultats publiés et explique ce qui reste à vérifier. Ne réserve et ne dépose rien.
+
+Si vous autorisez la lecture du site dans le navigateur, vous pouvez aussi donner le numéro de convention et demander à Hermès de lire sa carte et sa mission. Les téléchargements peuvent prendre plusieurs minutes. Le [parcours assisté](docs/verification.md#collecter-les-sources-ue) consulte les archives de financement et les publications CORDIS. Quand le numéro manque dans le relevé financier, un rapprochement par le texte reste à confirmer. Vous gardez la main sur la réservation et le dépôt.
+
 ## Vérifier les contributions CORDIS
 
 Ce contrôle complémentaire est **désactivé par défaut**. Il permet de comparer les montants bruts du ZIP au service SPARQL de CORDIS et les montants nets à la fiche officielle, organisme par organisme.
 
 1. Dans les réglages du plugin **te-benevoles**, saisissez **oui** dans **Autoriser le contrôle CORDIS**. Enregistrez puis relancez Hermès. Pour désactiver cette fonction, saisissez **non**. Un champ vide conserve le choix actuel.
-2. Dans **te-citoyen**, indiquez le numéro du projet et l’emplacement du ZIP CORDIS sur votre ordinateur. Gardez le ZIP hors de la conversation. Demandez par exemple en remplaçant le numéro fictif et le nom du fichier.
+2. Pour le parcours assisté, ajoutez « Compare aussi les contributions avec SPARQL et la fiche officielle ». Si vous avez déjà le ZIP, indiquez plutôt le numéro du projet et l’emplacement du ZIP CORDIS sur votre ordinateur. Gardez le ZIP hors de la conversation. Demandez par exemple en remplaçant le numéro fictif et le nom du fichier.
 
    > Vérifie le projet 990000123 avec le ZIP projets.zip dans mes téléchargements. Compare le brut avec SPARQL et le net avec la fiche CORDIS. Indique les montants non vérifiés et cite la fiche. Ne dépose rien.
 
@@ -66,7 +74,7 @@ Hermès crée une nouvelle copie avec ses calculs, ses rapports et ses preuves. 
 
 Fermez le profil **te-citoyen** et sa passerelle, puis sauvegardez vos dossiers de travail. Mettez à jour **te-benevoles** sur la machine et depuis le profil qui a servi à l’installation. Relancez Hermès.
 
-À l’activation, le plugin peut mettre à jour son profil **0.2.0**, **0.3.0-rc1**, **0.3.0-rc2**, **0.4.0-rc1** ou **0.4.0-rc2** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
+À l’activation, le plugin peut mettre à jour son profil **0.2.0**, **0.3.0-rc1**, **0.3.0-rc2**, **0.4.0-rc1**, **0.4.0-rc2** ou **0.5.0-rc1** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
 
 Si vous aviez activé le dépôt automatique ou enregistré une ancienne adresse du site, les missions restent bloquées. Vos choix sont conservés. La commande de discussion `/transparence` du profil d’installation signale cette situation. Ne reprenez les missions qu’après avoir choisi de [rétablir le mode local](docs/verification.md#lire-une-mission). Vérifiez ensuite l’adresse de votre bilan dans le plugin.
 
@@ -74,15 +82,19 @@ Si vous aviez activé le dépôt automatique ou enregistré une ancienne adresse
 
 1. Dans la [vue agent de Transparence Europe](https://transparence-europe.eu/?lang=fr&view=agent), choisissez une mission. Vous gérez la réservation, sa durée et le dépôt dans le même navigateur. L’agent ne fait aucune de ces démarches.
 2. Dans **te-citoyen**, collez le texte de la mission ou joignez son fichier Markdown. Vous pouvez demander « Lis cette mission, vérifie la référence et indique-moi les pièces à réunir. » Un modèle distant peut recevoir vos échanges. Gardez les données personnelles et les exports complets hors du dialogue.
-3. Indiquez où se trouvent les pièces sur votre ordinateur. Pour Horizon Europe, utilisez le ZIP CORDIS et les exports FTS anglais des années utiles. Pour une infrastructure, réunissez le relevé et un extrait de la source primaire justifiant chaque estimation et son unité. Pour une contre-expertise, joignez le signalement initial tel que copié sur le site.
+3. Pour Horizon Europe, choisissez le [parcours assisté](#préparer-une-mission-horizon-europe) ou indiquez où vous avez enregistré le ZIP CORDIS et les exports FTS anglais des années utiles. Pour une infrastructure, réunissez le relevé et un extrait de la source primaire justifiant chaque estimation et son unité. Pour une contre-expertise, joignez le signalement initial tel que copié sur le site.
 4. Relisez les calculs, les sources et les réserves. Les trois premiers dossiers puis un dossier tiré au sort par série de dix exigent une relecture confirmée avant remise du fichier. Le fichier `lecture.md` commence par les sources. Le fichier `TE-ID.md` suit l’ordre du site. En cas de doute, d’échéance dépassée ou de changement de domaine, arrêtez-vous. Un écart ne prouve jamais une fraude.
 
 Les 39 contrôles sont exécutés localement. L’agent vous remet le fichier ou explique le blocage. Vous seul décidez du dépôt. Vérifiez les doublons sur le site, le journal n’enregistre que l’historique local. Consultez le [guide de vérification](docs/verification.md), la [description du site](docs/site-v2.md) et le [bilan de session](docs/mesures.md).
+
+## Contribuer au projet
+
+Le [dépôt principal](https://github.com/transparence-europe-tools/agent) réunit le moteur, l’installation Desktop et les tests. [Signalez un problème](https://github.com/transparence-europe-tools/agent/issues) avec un exemple fictif. Gardez vos rapports, vos journaux et vos réglages sur votre ordinateur. Pour proposer une correction, consultez le [guide de maintenance](docs/maintenance.md).
 
 ## Si le profil n’apparaît pas
 
 Vérifiez que le plugin est activé sur votre machine locale, puis ouvrez un nouveau dialogue. Une installation locale standard d’Hermès Desktop avec les plugins Python est nécessaire. Si Hermès signale que Git manque, suivez son aide d’installation. Si le profil est inconnu, modifié ou supprimé volontairement, ne forcez rien.
 
-Version 0.5.0-rc1 · Installation Desktop testée sur macOS. Aucun dépôt en ligne testé. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
+Version 0.6.0-rc1 · Installation Desktop testée sur macOS. Aucun dépôt en ligne testé. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
 
 [Guide de vérification](docs/verification.md) · [Tests](docs/premiers-essais.md) · [Méthode Vigilance](docs/ecarts-vigilance.md) · [Maintenance](docs/maintenance.md) · [Crédits](NOTICE.md)

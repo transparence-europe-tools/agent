@@ -108,3 +108,11 @@ def lire_fiche(pid: str) -> bytes:
     if type(pid) is not str or not re.fullmatch(r"[0-9]{5,12}", pid):
         raise ValueError("Identifiant CORDIS invalide.")
     return _get(f"/project/id/{pid}/fr", _HTML, TAILLE_FICHE_MAX)
+
+
+def lire_suivi(pid: str, rubrique: str) -> bytes:
+    """Seules les deux pages officielles du projet sont admises."""
+    if (type(pid) is not str or not re.fullmatch(r"[0-9]{5,12}", pid)
+            or type(rubrique) is not str or rubrique not in ("reporting", "results")):
+        raise ValueError("Projet ou rubrique CORDIS invalide.")
+    return _get(f"/project/id/{pid}/{rubrique}", _HTML, TAILLE_FICHE_MAX)

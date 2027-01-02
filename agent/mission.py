@@ -39,6 +39,43 @@ def champ(texte, label):
     return next(iter(vals), None)
 
 
+def _carte(corps):
+    """Le classement est un constat de lecture. Une carte ne réserve aucune mission."""
+    lignes = [" ".join(ligne.split()) for ligne in corps.splitlines() if ligne.strip()]
+    indices = [i for i, ligne in enumerate(lignes) if re.search(r"· *analyses publiées *·", ligne, re.I)]
+    if not indices:
+        return None
+    i = indices[0]
+    # Les badges « contrôle automatique » et « signalement citoyen » demandent
+    # la consigne complète. Ne pas les convertir en première analyse.
+    ligne = re.fullmatch(r"([0-9]{5,12}) *· *analyses publiées *· *0", lignes[i], re.I)
+    if len(indices) != 1 or not ligne or i not in (0, 1) or i + 1 >= len(lignes):
+        raise ValueError("Carte de classement ambiguë. Vérifier la mission complète.")
+    statut = lignes[i + 1].casefold()
+    if statut not in ("à analyser", "analyse en cours"):
+        raise ValueError("Statut de classement absent ou incompatible.")
+    return ligne[1], lignes[0] if i else None, statut == "analyse en cours"
+
+
+def _premiere(corps, carte, fiche):
+    # N'utiliser ni les chiffres du projet ni les exemples du modèle de réponse.
+    lignes = re.sub(r"[ \t]+", " ", corps).casefold()
+    etats = re.findall(r"(?m)^[ #*-]*(?:(?:statut|état)(?: du dossier| de la mission)? *[:—·] *)?"
+                       r"(à analyser|analyse en cours|anomalie potentielle|corroborée|aucune anomalie en suspens)"
+                       r" *(?:[·•]|$)", lignes)
+    if "analyse en cours" in etats and not carte:
+        raise ValueError("Analyse en cours. Carte complète requise pour la réanalyse locale.")
+    libelle = r"(?:contributions?|analyses?)(?: publiées?)?"
+    nombres = re.findall(rf"(?m)^[ #*-]*(?:([0-9]+|aucune) +{libelle}|"
+                         rf"{libelle} *[:—·] *([0-9]+)) *(?:[·•]|$)", lignes)
+    if carte or (fiche and etats and nombres):
+        if (len(etats) != 1 or (not carte and etats[0] != "à analyser")
+                or any((a or b) not in ("0", "aucune") for a, b in nombres)):
+            raise ValueError("Statut ou nombre de contributions contradictoire.")
+        return True
+    return False
+
+
 def lire(texte, identifiant=None):
     if not texte.strip() or len(texte.encode()) > MAX_BYTES or "\x00" in texte:
         raise ValueError("Mission vide, trop grande ou invalide.")
@@ -53,13 +90,23 @@ def lire(texte, identifiant=None):
     # Le gabarit de réponse contient de faux exemples, parfois une autre liste de champs.
     corps = re.split(r"(?i)Modèle exact\s*:|Réponds en français\. Crée obligatoirement|"
                      r"Réponds directement dans le chat", texte, maxsplit=1)[0]
+    corps = corps.replace("\u00a0", " ").replace("\u202f", " ")
     ids = set(re.findall(rf"(?im)^[ #*\t-]*(?:dossier|identifiant(?: du dossier)?|"
                          rf"id|convention)[ *\t]*[:—][ *\t]*({IDENT})(?=\s|$)", corps))
     ids.update(re.findall(rf"(?im)^# ({IDENT}) — ", texte))
     ids.update(re.findall(rf"\bTE-({IDENT})\.md\b", texte, re.I))
-    entete = re.search(rf"(?i)fiche CORDIS de (.*?) · ({IDENT}) · .*? · "
-                       rf"https://cordis\.europa\.eu/project/id/({IDENT})\b", corps)
-    if entete:
+    carte = _carte(corps)
+    if carte:
+        ids.add(carte[0])
+    entete = None
+    entetes = re.findall(r"(?i)fiche CORDIS de ", corps)
+    if entetes:
+        # Vérifier la convention de la fiche principale, sans confondre une
+        # seconde URL de comparaison avec un second dossier à traiter.
+        entete = re.search(r"(?i)fiche CORDIS de ([^·\n]{1,200})· *([0-9]{5,12}) *·[^\n]{1,1500}?· *"
+                           r"https://cordis\.europa\.eu/project/id/([0-9]{5,12})(?:/fr)?\.?(?=\s|$)", corps)
+        if not entete or len(entetes) != 1:
+            raise ValueError("En-tête CORDIS ambigu ou incomplet.")
         ids.update(entete.group(2, 3))
     if identifiant:
         ids.add(identifiant)
@@ -75,7 +122,11 @@ def lire(texte, identifiant=None):
     transport = re.search(r"Audit citoyen\s*•\s*(.*?) \(([^()\n]+)\)\.", corps, re.I)
     pays = champ(corps, "pays(?: du coordinateur)?") or (transport[2] if transport else None)
     programme = champ(corps, "programme") or ("Transport" if transport else None)
-    nom = champ(corps, "projet|acronyme") or (transport[1] if transport else entete[1] if entete else None)
+    noms = [n for n in (champ(corps, "projet|acronyme"), entete[1].strip() if entete else None,
+                        carte[1] if carte else None) if n]
+    if len({n.casefold() for n in noms}) > 1 or (transport and (carte or entete)):
+        raise ValueError("Plusieurs projets dans la même copie.")
+    nom = noms[0] if noms else transport[1] if transport else None
     urls = list(dict.fromkeys(u.rstrip(".,;:!)]") for u in re.findall(r'https?://[^\s<>"\]]+', corps)))
     for url in urls:
         verifier_url(url)
@@ -86,9 +137,15 @@ def lire(texte, identifiant=None):
         if type_lu not in ("première analyse", "contre-expertise"):
             raise ValueError("Type de mission inconnu.")
         types.add(type_lu)
-    if re.search(r"(?im)^[ #*\t-]*contre[- ‑]expertise\b", corps):
+    # Une mention dans un exemple du guide ne constitue pas un intitulé.
+    contre = re.findall(r"(?im)(?:^[ #*\t-]*|(?<=\.)[ \t]+)contre[- ‑]expertise(?: indépendante)?"
+                        r"(?=[ \t]*(?:[.:—(#]|$))[ \t:—(]*(?:#([0-9]+))?", corps)
+    if contre or re.search(r"(?i)\bcontre[- ‑]expertise indépendante\. Refaire le calcul à partir des données primaires\.", corps):
         types.add("contre-expertise")
     if re.search(r"(?im)^[ #*\t-]*première analyse\b", corps):
+        types.add("première analyse")
+    if _premiere(corps, carte, entete) or re.search(
+            r"(?i)\bpremière analyse\. Documenter les étapes et citer les lignes sources\.", corps):
         types.add("première analyse")
     if not types and transport:
         types.add("première analyse")
@@ -97,12 +154,14 @@ def lire(texte, identifiant=None):
     type_mission = types.pop()
     if initial and type_mission != "contre-expertise":
         raise ValueError("Signalement réservé à une contre-expertise.")
-    numeros = set(re.findall(r"(?im)^(?:[ #*\t-]*contre[- ‑]expertise(?: indépendante)?|"
-                             r"[ #*\t-]*signalement(?: associé)?)[ \t:—(]*#([1-9]\d*)", corps))
+    numeros = {n for n in contre if n}
+    numeros.update(re.findall(r"(?im)^[ #*\t-]*signalement(?: associé)?[ \t:—(]*#([0-9]+)", corps))
     numeros.update(annonces)
     if len(numeros) > 1 or any(not re.fullmatch("[1-9][0-9]{0,17}", n) for n in numeros):
         raise ValueError("Numéros de signalement contradictoires.")
     numero = next(iter(numeros), None)
+    if numero and type_mission != "contre-expertise":
+        raise ValueError("Numéro de signalement incompatible avec une première analyse.")
     valeurs = {}
     for cle, forme in (("plafond", r"plafond(?: UE)?|contribution maximale de l['’]UE dans l['’]export CORDIS"),
                        ("cout", r"coût total"), ("initial", r"rapport 2020|estimation initiale|initial"),
@@ -119,7 +178,8 @@ def lire(texte, identifiant=None):
             raise ValueError("Liste de contributions ambiguë.")
         valeurs["contributions"] = parts
     return dict(id=pid, projet=nom, programme=programme, pays=pays, type=type_mission,
-                chiffres=valeurs, sources=urls, consignes=texte, initial=initial, numero=numero)
+                chiffres=valeurs, sources=urls, consignes=texte, initial=initial, numero=numero,
+                carte=bool(carte), en_cours=bool(carte and carte[2]))
 
 
 def importer(path, identifiant=None):
@@ -139,4 +199,5 @@ def resume(m):
         programme = "à confirmer"
     pays = m["pays"] if re.fullmatch("[A-Z]{2}", m["pays"] or "") else "à confirmer"
     return dict(id=m["id"], type=m["type"], chiffres=m["chiffres"], programme=programme, pays=pays,
-                sources=len(m["sources"]), consignes_caracteres=len(m["consignes"]))
+                sources=len(m["sources"]), consignes_caracteres=len(m["consignes"]),
+                carte=m["carte"], en_cours=m["en_cours"])
