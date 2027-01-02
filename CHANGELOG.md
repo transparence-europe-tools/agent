@@ -1,5 +1,16 @@
 # Historique
 
+## 0.7.0-rc1
+
+Retours des bénévoles du 2 janvier 2027.
+
+- **Accès au kit.** Ajouter le [prompt autonome](PROMPT.md), une [compétence portable](skills/transparence-europe/SKILL.md) et un [serveur MCP local](docs/mcp.md) en lecture et calcul. Les quatre parcours, Hermès inclus, partagent trois références contrôlées par les tests. Préserver les réglages et les dossiers lors de la migration du plugin depuis la 0.6.
+- **Lecture des résultats.** Réduire les consignes principales et charger les détails à la demande. Classer les écarts dans la sortie locale et dans le rapport v6 selon la place disponible, sans retirer de preuve. Ajouter l’[extraction facultative d’une page de PDF](docs/pdf.md) avec provenance, page physique, dates et empreintes.
+- **Sources européennes.** Partir de [data.europa.eu](docs/donnees-europeennes.md). Le bénévole fournit le ZIP des projets, le moteur vérifie la notice et l’empreinte. Aucun téléchargement automatique de /data/ sur CORDIS. Les pages du projet exigent désormais `--lire-fiche`. Réserver les requêtes EURIO bornées au croisement facultatif des contributions brutes. Vérifier les nets sur la fiche et les paiements dans le FTS de l’UE.
+- **Méthode communautaire.** Adapter le [choix des sources](agent/references/sources.md) avec [attribution CC BY 4.0](NOTICE.md). Distinguer approbation et décaissement, FTS de l’UE et FTS d’OCHA. Refuser les entrées mal typées et les preuves invalides. Signaler un calcul manquant comme non vérifié, même si les relevés sont identiques.
+
+Le dépôt reste manuel. Les tests utilisent des cas fictifs.
+
 ## 0.6.0-rc1
 
 - Préparer un dossier Horizon Europe à partir de la carte et du texte de mission. Télécharger les exports officiels sur demande et vérifier les dates et les empreintes.

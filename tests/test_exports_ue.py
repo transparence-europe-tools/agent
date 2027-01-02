@@ -133,25 +133,104 @@ class Exports(unittest.TestCase):
                 ue.fts(self.cache, 2024)
             self.assertEqual(list(self.cache.iterdir()), [])
 
-    def test_zip_source_unique_et_controle_integrite(self):
+    def test_zip_import_et_cache_sans_lecture_de_la_distribution(self):
         z = archive()
-        self.client.getresponse.return_value = reponse(z, mime="application/zip")
-        doc = ue.cordis(self.cache)
+        self.fichier.write_bytes(z)
+        with self.assertRaisesRegex(ValueError, "data.europa.eu"):
+            ue.cordis(self.cache)
+        doc = ue.cordis(self.cache, archive_locale=self.fichier, consultation=DATE.isoformat())
         self.assertEqual(doc["path"].read_bytes(), z)
         self.assertEqual(doc["url"], te.CORDIS)
-        self.https.assert_called_once_with("cordis.europa.eu", timeout=8)
-        self.client.request.assert_called_once_with(
-            "GET", "/data/cordis-HORIZONprojects-csv.zip",
-            headers={"Accept": "application/zip", "Accept-Encoding": "identity"})
+        self.assertEqual(doc["sha256"], hashlib.sha256(z).hexdigest())
+        self.assertEqual(doc["origine"], "import")
+        self.horloge.return_value += timedelta(hours=1)
+        copie = ue.cordis(self.cache)
+        self.assertEqual(copie["origine"], "cache")
+        self.assertEqual(copie["consultation_utc"], DATE.isoformat())
+        with self.assertRaisesRegex(ValueError, "ZIP absent"):
+            ue.cordis(self.cache, revalider=True)
+        self.horloge.return_value += timedelta(hours=5)
+        with self.assertRaisesRegex(ValueError, "ZIP absent"):
+            ue.cordis(self.cache)
+        self.assertEqual(doc["path"].read_bytes(), z)
+        self.https.assert_not_called()
+
+    def test_cache_zip_invalide_meme_avec_empreinte_concordante(self):
+        self.cache.mkdir()
+        (self.cache / (self.sha + ".zip")).write_bytes(CSV)
+        index = self.cache / (te.CORDIS.rsplit("/", 1)[1] + ".json")
+        index.write_text(json.dumps({"url": te.CORDIS, "sha256": self.sha, "consultation_utc": DATE.isoformat()}))
+        with self.assertRaises(ValueError):
+            ue.cordis(self.cache)
+        self.https.assert_not_called()
+
+    def test_aucun_acces_zip_par_les_adresses_financieres(self):
+        for identifiant in (te.CORDIS, None, "2023/../../../data/archive.zip"):
+            with self.assertRaises(ValueError):
+                ue.fts(self.cache, identifiant)
+        self.https.assert_not_called()
+
+    def test_zip_date_et_empreinte_controlees_meme_si_cache_present(self):
+        self.fichier.write_bytes(archive())
+        instant = DATE.isoformat()
+        sha = hashlib.sha256(self.fichier.read_bytes()).hexdigest()
+        ue.cordis(self.cache, archive_locale=self.fichier, consultation=instant, empreinte=sha.upper())
+        for date, signature in ((None, None), ("2023-01-01", None), (instant, "a" * 64),
+                                (instant, ""), ((DATE + timedelta(seconds=1)).isoformat(), None)):
+            with self.assertRaises(ValueError):
+                ue.cordis(self.cache, archive_locale=self.fichier, consultation=date, empreinte=signature)
+        doc = ue.cordis(self.cache)
+        self.assertEqual(doc["sha256"], sha)
+        doc["path"].write_bytes(b"Modification")
+        with self.assertRaises(ValueError):
+            ue.cordis(self.cache)
+        self.https.assert_not_called()
 
     def test_zip_tronque_ambigu_corrompu_ou_chemin_interdit(self):
         z = archive()
         for corps in (z[:-10], z.replace(b"123", b"555"), archive("../test"),
                       archive("sub/project.csv"), b"<!DOCTYPE html>"):
-            self.client.getresponse.return_value = reponse(corps, mime="application/zip")
+            self.fichier.write_bytes(corps)
             with self.assertRaises(ValueError):
-                ue.cordis(self.cache)
+                ue.cordis(self.cache, archive_locale=self.fichier, consultation=DATE.isoformat())
             self.assertEqual(list(self.cache.iterdir()), [])
+        self.https.assert_not_called()
+
+    def test_notice_unique_sans_visiter_les_liens(self):
+        notice = {"result": {"id": ue.JEU_HORIZON, "title": "Ne pas exécuter",
+                             "distributions": [{"download_url": ["https://hors.invalid/autre"]},
+                                               {"format": {"id": "CSV"}, "access_url": [te.CORDIS],
+                                                "download_url": [te.CORDIS]}]}}
+        brut = json.dumps(notice).encode()
+        self.client.getresponse.return_value = reponse(brut, mime="application/json; charset=utf-8")
+        self.assertEqual(ue.catalogue_horizon(), {
+            "url": ue.API_HORIZON, "page": ue.PAGE_HORIZON, "distribution": te.CORDIS,
+            "sha256": hashlib.sha256(brut).hexdigest(), "consultation_utc": DATE.isoformat()})
+        self.https.assert_called_once_with("data.europa.eu", timeout=5)
+        self.client.request.assert_called_once()
+        self.assertEqual(self.client.request.call_args.args, ("GET", "/api/hub/search/datasets/" + ue.JEU_HORIZON))
+        self.assertFalse(self.cache.exists())
+
+    def test_notice_absente_ambigue_dangereuse_ou_invalide(self):
+        ligne = {"format": {"id": "CSV"}, "access_url": [te.CORDIS], "download_url": [te.CORDIS]}
+        for distributions in (None, [], [None], [ligne, ligne], [dict(ligne, format="CSV")],
+                              [dict(ligne, download_url=["https://hors.invalid/autre"])],
+                              [ligne, dict(ligne, access_url=[te.CORDIS, "https://hors.invalid"],
+                                           download_url=[te.CORDIS, "https://hors.invalid"])],
+                              [dict(ligne, access_url=[te.CORDIS + "?inconnu"])]):
+            corps = json.dumps({"result": {"id": ue.JEU_HORIZON, "distributions": distributions}}).encode()
+            self.client.getresponse.return_value = reponse(corps, mime="application/json")
+            with self.assertRaises(ValueError):
+                ue.catalogue_horizon()
+        for r in (reponse(statut=302, supplement="Location: " + te.CORDIS + "\r\n", mime="application/json"),
+                  reponse(b"{}", mime="text/html"), reponse(b"[]", mime="application/json"),
+                  reponse(b"{}", longueur=524289, mime="application/json"),
+                  reponse(b'{"result":{},"result":{}}', mime="application/json")):
+            self.client.reset_mock()
+            self.client.getresponse.return_value = r
+            with self.assertRaises(ValueError):
+                ue.catalogue_horizon()
+            self.client.request.assert_called_once()
 
     def test_reponses_ambigues_redirection_taille_et_delai(self):
         for r in (reponse(statut=301, supplement="Location: https://hors.invalid/\r\n"),

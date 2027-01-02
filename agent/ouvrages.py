@@ -26,7 +26,14 @@ def encoder(obj):
 
 def attester(path, pieces):
     """Ne conserver ni chemin privé ni copie du texte intégral de la source."""
-    primaire = pieces["sources"][0]
+    sources = pieces.get("sources") if isinstance(pieces, dict) else None
+    if not isinstance(sources, list) or not sources or not isinstance(sources[0], dict):
+        raise ValueError("Source primaire absente ou de type inattendu.")
+    primaire = sources[0]
+    if not isinstance(primaire.get("url"), str) or not primaire["url"].strip():
+        raise ValueError("Adresse de la source primaire absente ou invalide.")
+    if not isinstance(pieces.get("repere"), str) or not pieces["repere"].strip():
+        raise ValueError("Un repère non vide est requis pour la source primaire.")
     nom = primaire.get("extrait")
     etat = dict(initial=False, final=False, sha256=None)
     if not nom:
@@ -71,8 +78,6 @@ def preuve(obj, empreinte):
 
 def preparer(dossier, path, initial, version, eur):
     pieces = rapports.lire_objet(path)
-    if not pieces.get("sources") or not isinstance(pieces["sources"][0], dict):
-        raise ValueError("Source primaire absente.")
     attestation = attester(path, pieces)
     texte, bilan = rapports.infrastructure(dossier, pieces, initial, eur, attestation=attestation)
     pid = dossier["id"]

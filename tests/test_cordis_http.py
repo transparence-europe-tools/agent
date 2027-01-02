@@ -10,9 +10,9 @@ from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 import cordis_http as http
+import eurio
 
-REQUETE = ('PREFIX e: <http://data.europa.eu/s66#>\n'
-           'SELECT ?id WHERE { VALUES ?id { "999999900" } ?p e:identifier ?id } LIMIT 2\n')
+REQUETE = eurio.requete("999999900", "projet")
 MIME = "application/sparql-results+json"
 
 
@@ -121,6 +121,21 @@ class Transport(unittest.TestCase):
             with self.assertRaises(ValueError):
                 http.lire(q)
         self.https.assert_not_called()
+
+    def test_transport_ferme_aux_requetes_libres_et_a_la_collecte_du_site(self):
+        for q in (None, 42, "SELECT * WHERE { ?s ?p ?o } LIMIT 1",
+                  REQUETE.replace("LIMIT 8", "LIMIT 9"), REQUETE + "# commentaire",
+                  REQUETE.replace("999999900", '999999900" "999999901'),
+                  REQUETE.replace("e:title", "e:legalName")):
+            with self.subTest(q=q), self.assertRaises(ValueError):
+                http.lire(q)
+        for chemin in ("/data/fichier.zip", "/search", "/project/id/12345/fr?format=pdf",
+                       "/project/id/12345/persons", "/project/id/12345/../../data/"):
+            with self.subTest(chemin=chemin), self.assertRaises(ValueError):
+                http._get(chemin, "text/html", 1024)
+        self.https.assert_not_called()
+        self.client.getresponse.return_value = reponse()
+        self.assertEqual(http.lire(eurio.requete("999999900", "roles")), b"{}")
 
     def test_aucune_redirection_ni_relance(self):
         for statut in (206, 301, 302, 307, 401, 429, 500):

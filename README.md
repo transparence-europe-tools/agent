@@ -1,6 +1,23 @@
-# Transparence Europe pour Hermès Desktop
+# Transparence Europe
 
-Vérifiez un dossier de financement européen avec votre modèle habituel. Le premier exemple fonctionne hors ligne. **Vous n’avez aucune commande à taper.**
+Vous voulez vérifier un financement public avec votre assistant habituel ? **[Copiez le prompt sans installation](PROMPT.md)**, puis collez la mission anonymisée. Un exemple fictif montre comment expliquer un écart entre deux estimations.
+
+| Votre situation | Par où commencer |
+|---|---|
+| Vous utilisez un assistant de conversation | [Prompt prêt à copier](PROMPT.md). Aucun compte supplémentaire, aucune commande. |
+| Votre assistant accepte le format Agent Skills | [Compétence portable](skills/transparence-europe/SKILL.md). Téléchargez le ZIP du dépôt, décompressez-le et importez le dossier complet `skills/transparence-europe`, références comprises. |
+| Votre application accepte un serveur MCP local | [Guide MCP](docs/mcp.md). Python 3.11 ou plus récent. Lecture des guides, identification d’une mission et comparaison de deux montants. |
+| Vous utilisez Hermès Desktop | [Installer le plugin](#installer). Contrôles automatisés des pièces, journal local, versions et relecture. |
+
+Ces parcours partagent [la méthode](agent/references/methode.md), [le choix des sources](agent/references/sources.md) et [le format du site](agent/references/format.md). Le prompt et la compétence portable guident votre travail. Vérifiez vous-même les doublons, les calculs et la longueur du texte. Le serveur MCP ne contacte pas le site. Si vous utilisez le plugin Hermès, il contient déjà sa propre compétence.
+
+## Lire le résultat
+
+Regardez séparément les **sommes**, l’**identité des organismes**, les **dates** et les **pièces**. Un prêt approuvé ne prouve pas que les fonds ont été versés. Une donnée absente reste inconnue. Une anomalie ne prouve aucune fraude. En cas de doute, demandez la pièce qui manque.
+
+Le rapport du site compte au plus 3 800 caractères. Les détails supplémentaires restent disponibles dans la vérification locale. Pour une pièce longue, vous pouvez [extraire une page de PDF](docs/pdf.md) avec son adresse et son numéro. Une page scannée demande une lecture manuelle.
+
+**Vous seul relisez, réservez et déposez.** Ne partagez ni données personnelles ni fichiers complets avec un modèle distant. Les guides et le code ne donnent aucune autorisation de publication.
 
 ## Installer
 
@@ -45,11 +62,14 @@ Demandez à l’agent de préparer votre bilan. Il crée un fichier local et, si
 
 ## Préparer une mission Horizon Europe
 
-Dans **te-citoyen**, collez la carte du [classement](https://transparence-europe.eu/?lang=fr&view=audit) et le texte de la mission choisie. Demandez ensuite à Hermès de récupérer les pièces.
+1. Depuis le [catalogue européen](https://data.europa.eu/data/datasets/cordis-eu-research-projects-under-horizon-europe-2021-2027), téléchargez vous-même le **ZIP CSV des projets**. Notez la date, l’heure et le fuseau. Gardez le ZIP sur votre ordinateur. [Trouver le bon fichier](docs/donnees-europeennes.md).
+2. Dans **te-citoyen**, donnez la carte du [classement](https://transparence-europe.eu/?lang=fr&view=audit) et le texte de la mission, ou autorisez la lecture de ce dossier précis dans le navigateur. Indiquez le nom du ZIP local et sa date de consultation. Remplacez les valeurs de cet exemple fictif.
 
-> Prépare ce dossier avec les sources officielles de l’UE. Tu peux télécharger les fichiers. Vérifie les montants, résume les résultats publiés et explique ce qui reste à vérifier. Ne réserve et ne dépose rien.
+   > Analyse cette mission avec projets.zip dans mes téléchargements, consulté le 8 juin 2025 à 14 h 30, heure de Bruxelles. Tu peux consulter le catalogue et les exports financiers de la Commission. Explique les écarts et les pièces manquantes. Ne réserve et ne dépose rien.
 
-Si vous autorisez la lecture du site dans le navigateur, vous pouvez aussi donner le numéro de convention et demander à Hermès de lire sa carte et sa mission. Les téléchargements peuvent prendre plusieurs minutes. Le [parcours assisté](docs/verification.md#collecter-les-sources-ue) consulte les archives de financement et les publications CORDIS. Quand le numéro manque dans le relevé financier, un rapprochement par le texte reste à confirmer. Vous gardez la main sur la réservation et le dépôt.
+3. Si vous souhaitez aussi vérifier les nets et les résultats publiés, ajoutez « Je t’autorise à lire la fiche CORDIS et les pages de résultats de ce projet ». Sans cette autorisation, le [parcours assisté](docs/verification.md#collecter-les-sources-ue) s’arrête au brouillon. Les téléchargements financiers peuvent prendre plusieurs minutes.
+
+Les paiements restent à contrôler dans le **Financial Transparency System de l’UE**. Le service homonyme d’OCHA suit les flux d’aide humanitaire. Un numéro trouvé dans le seul libellé financier reste une piste à confirmer.
 
 ## Vérifier les contributions CORDIS
 
@@ -74,7 +94,7 @@ Hermès crée une nouvelle copie avec ses calculs, ses rapports et ses preuves. 
 
 Fermez le profil **te-citoyen** et sa passerelle, puis sauvegardez vos dossiers de travail. Mettez à jour **te-benevoles** sur la machine et depuis le profil qui a servi à l’installation. Relancez Hermès.
 
-À l’activation, le plugin peut mettre à jour son profil **0.2.0**, **0.3.0-rc1**, **0.3.0-rc2**, **0.4.0-rc1**, **0.4.0-rc2** ou **0.5.0-rc1** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
+À l’activation, le plugin peut mettre à jour son profil **0.2.0**, **0.3.0-rc1**, **0.3.0-rc2**, **0.4.0-rc1**, **0.4.0-rc2**, **0.5.0-rc1** ou **0.6.0-rc1** si le code et les instructions sont intacts. Il sauvegarde les anciens fichiers du kit et conserve le modèle, le navigateur, les réglages et le journal. Il laisse les dossiers existants en place. Les anciens brouillons doivent être vérifiés avec les nouvelles règles. Si le profil diffère, suivez le [guide de maintenance](docs/maintenance.md#intégration-hermès-desktop) sans supprimer vos données.
 
 Si vous aviez activé le dépôt automatique ou enregistré une ancienne adresse du site, les missions restent bloquées. Vos choix sont conservés. La commande de discussion `/transparence` du profil d’installation signale cette situation. Ne reprenez les missions qu’après avoir choisi de [rétablir le mode local](docs/verification.md#lire-une-mission). Vérifiez ensuite l’adresse de votre bilan dans le plugin.
 
@@ -95,6 +115,6 @@ Le [dépôt principal](https://github.com/transparence-europe-tools/agent) réun
 
 Vérifiez que le plugin est activé sur votre machine locale, puis ouvrez un nouveau dialogue. Une installation locale standard d’Hermès Desktop avec les plugins Python est nécessaire. Si Hermès signale que Git manque, suivez son aide d’installation. Si le profil est inconnu, modifié ou supprimé volontairement, ne forcez rien.
 
-Version 0.6.0-rc1 · Installation Desktop testée sur macOS. Aucun dépôt en ligne testé. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
+Version 0.7.0-rc1 · Installation et migration testées sur des profils temporaires sous macOS. Aucun dépôt en ligne testé. Projet bénévole indépendant de l’Union européenne et des gestionnaires de la plateforme.
 
 [Guide de vérification](docs/verification.md) · [Tests](docs/premiers-essais.md) · [Méthode Vigilance](docs/ecarts-vigilance.md) · [Maintenance](docs/maintenance.md) · [Crédits](NOTICE.md)

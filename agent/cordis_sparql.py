@@ -143,7 +143,9 @@ def _dossier(data, pid):
     return dossier
 
 
-def comparer(data, pid, archive, consultation=None, actualiser=False, *, calendrier=False):
+def comparer(data, pid, archive, consultation=None, actualiser=False, *, calendrier=False, lire_fiche=False):
+    te.require(type(lire_fiche) is bool, "Autorisation de lecture de fiche invalide.")
+    te.require(type(pid) is str, "Identifiant CORDIS invalide.")
     te.identifier(pid)
     limites = set()
     fiche = {"url": f"https://cordis.europa.eu/project/id/{pid}/fr"}
@@ -151,7 +153,11 @@ def comparer(data, pid, archive, consultation=None, actualiser=False, *, calendr
     export = _export(pid, archive, limites)
     dossier = _dossier(data, pid)
     avertissements = set()
-    cordis_fiche.controler(pid, fiche, export, limites, calendrier=calendrier)
+    if lire_fiche:
+        cordis_fiche.controler(pid, fiche, export, limites, calendrier=calendrier)
+    else:
+        fiche["etat"] = "non consultée"
+        avertissements.add("Fiche non consultée • contribution nette non vérifiée sur la fiche")
     lot, origine, erreur = eurio.consulter(pid, dossier, actualiser, avertissements)
     if erreur:
         limites.add(erreur)
@@ -173,11 +179,12 @@ def comparer(data, pid, archive, consultation=None, actualiser=False, *, calendr
 
 
 def commande(data, args):
-    resultat = comparer(data, args.id, args.cordis, args.consulted_at, args.actualiser)
+    resultat = comparer(data, args.id, args.cordis, args.consulted_at, args.actualiser,
+                        lire_fiche=args.lire_fiche)
     print("Diagnostic CORDIS •", resultat["etat"], "•", resultat["origine"])
     print("Fiche officielle", resultat["fiche"]["url"])
     fiche = resultat["fiche"]
-    print("Lecture de la fiche", fiche.get("consultation_utc", "inconnue"))
+    print("Lecture de la fiche", fiche.get("consultation_utc", fiche.get("etat", "inconnue")))
     projet = resultat["zip"]["project.csv"]
     lignes = resultat["eurio"].get("projet", {}).get("lignes", [])
     if resultat["projet"]:
@@ -189,11 +196,15 @@ def commande(data, args):
     nets = [o["ecart_avec_net"] for o in fiche.get("organismes", []) if o.get("ecart_avec_net") is not None]
     bilan = resultat["beneficiaires"]
     print("Nets, tiers inclus • ZIP", te.eur(resultat["zip"]["net_total"]), "• fiche", te.eur(fiche.get("net_total")))
-    print("Nets concordants ZIP et fiche", nets.count(0), "/", bilan["organismes_zip"])
+    if nets:
+        print("Nets concordants ZIP et fiche", nets.count(0), "/", bilan["organismes_zip"])
+    else:
+        print("Nets par organisme non vérifiés sur la fiche.")
     print("Bruts comparés ZIP et SPARQL", bilan["bruts_compares"], "/", bilan["organismes_zip"],
           "• écarts", sum(bool(r["ecart_avec_brut"]) for r in bilan["comparaisons"]))
     for message in resultat["avertissements"]:
         print("Avertissement •", message)
+    print("Engagements et consommation à vérifier dans le FTS de l’UE. Paiements définitifs inconnus.")
     print("Diagnostic complémentaire. Aucune validation ni remise.")
     if resultat["limites"]:
         raise ValueError(" • ".join(resultat["limites"]))

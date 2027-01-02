@@ -39,7 +39,7 @@ Première demande conseillée :
 
 Pour partir d’un fichier de mission, consulter le [guide de lecture](verification.md#lire-une-mission). La réservation et le dépôt sont des opérations manuelles du bénévole. Les commandes suivantes concernent uniquement la vérification locale d’une convention Horizon Europe.
 
-1. Télécharger [l’archive CORDIS Horizon Europe](https://cordis.europa.eu/data/cordis-HORIZONprojects-csv.zip) et les exports **CSV anglais** des millésimes utiles depuis [FTS](https://ec.europa.eu/budget/financial-transparency-system/help.html). Garder la date de consultation de chaque pièce. Les liens sont des points de départ à contrôler.
+1. Télécharger manuellement [le ZIP CSV Horizon Europe depuis le catalogue européen](donnees-europeennes.md) et les exports **CSV anglais** des millésimes utiles depuis [FTS](https://ec.europa.eu/budget/financial-transparency-system/help.html). Garder la date de consultation de chaque pièce. Les liens sont des points de départ à contrôler.
 2. Placer les exports dans un dossier privé en dehors de ce dépôt. Conserver le ZIP CORDIS intact. Remplacer les chemins et l’identifiant de l’exemple. Répéter `--fts` par année, dans la limite de deux années par rapport. Pour une exploration limitée à CORDIS, omettre `--fts`, ce qui bloque la validation du dossier.
 3. Lire le Markdown, les limites et le JSON de calcul dans le dossier de l’identifiant, puis suivre le [guide de vérification](verification.md).
 
@@ -70,7 +70,7 @@ Pour une installation ZIP, partez de la nouvelle archive et exécutez les trois 
 
 ## Confidentialité et limites
 
-- Le code Python du kit traite les exports en local. Le [contrôle CORDIS facultatif](cordis-sparql.md) consulte la fiche et le graphe EURIO avec le seul identifiant du projet, après activation et sur demande. Le modèle choisi et le navigateur peuvent communiquer avec leurs services. Ne partagez ni exports complets, ni données personnelles, ni identifiants dans la conversation ou dans une issue.
+- Le code Python du kit traite les exports en local. Le [contrôle CORDIS facultatif](cordis-sparql.md) consulte le graphe EURIO et, seulement avec `--lire-fiche`, la fiche officielle avec le seul identifiant du projet, après activation et sur demande. Le modèle choisi et le navigateur peuvent communiquer avec leurs services. Ne partagez ni exports complets, ni données personnelles, ni identifiants dans la conversation ou dans une issue.
 - Le dossier `te-data` contient le rapport, les preuves, le journal et les préférences. Ne le publiez pas. Le filtre de noms est prudent et imparfait. En cas de doute, arrêtez la contribution.
 - La commande `python3 kit.py report` produit un bilan local. Une adresse facultative donne un brouillon de courriel. Aucun expéditeur n’est intégré.
 - Ce projet indépendant ne représente ni l’Union européenne ni l’équipe de la plateforme. Un écart comptable ne prouve jamais une fraude.

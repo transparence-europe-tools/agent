@@ -8,14 +8,13 @@ from pathlib import Path
 
 if __package__:
     from .mission import IDENT, classement
-    from .rapports import ORDRE, LECTURE, reordonner
+    from .rapports import MAX_CHARS, ORDRE, LECTURE, reordonner
     from .privacy import _semble_personne, normaliser, possible_name, nom_url
 else:
     from mission import IDENT, classement
-    from rapports import ORDRE, LECTURE, reordonner
+    from rapports import MAX_CHARS, ORDRE, LECTURE, reordonner
     from privacy import _semble_personne, normaliser, possible_name, nom_url
 
-MAX_CHARS = 3800
 CHAMPS = [
     "Date de vérification", "Modèle", "Constat", "Résultat du calcul",
     "Signalement associé", "Pertinence",
@@ -90,6 +89,11 @@ def verifier_sources(lines, pid, errors, imposees=(), avis=None, brouillon=False
             errors.append("Adresse d’export FTS incorrecte.")
         used.add(str(num))
         meta = [v for v in before if v.startswith(f"[{num}] Nature : ")]
+        if f"[{num}] Fiche non consultée. Contributions nettes à vérifier." in before:
+            if (not brouillon or num != 2 or url != f"https://cordis.europa.eu/project/id/{pid}/fr"
+                    or meta or sum(x.count(f"[{num}]") for x in before) != 1):
+                errors.append("Dossier bloqué • Fiche non consultée. Vérifier les contributions nettes avant remise.")
+            continue
         if f"[{num}] Inaccessible. Aucune donnée retenue." in before:
             if num == 1 or meta or sum(x.count(f"[{num}]") for x in before) != 1:
                 errors.append("Source inaccessible utilisée comme preuve.")

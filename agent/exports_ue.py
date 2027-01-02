@@ -26,6 +26,12 @@ else:
     from garde import timestamp
     from te import require
 
+JEU_HORIZON = "cordis-eu-research-projects-under-horizon-europe-2021-2027"
+PAGE_HORIZON = "https://data.europa.eu/data/datasets/" + JEU_HORIZON
+API_HORIZON = "https://data.europa.eu/api/hub/search/datasets/" + JEU_HORIZON
+AIDE_ZIP = ("ZIP absent ou périmé. Ouvrir " + PAGE_HORIZON + " et télécharger manuellement "
+            "cordis-HORIZONprojects-csv.zip. Joindre le fichier avec --cordis et préciser "
+            "sa consultation avec --consulted-at, date et heure ISO avec fuseau.")
 PAGE_FTS = "https://ec.europa.eu/budget/financial-transparency-system/help.html"
 ZIP_MAX = 128 * 1024**2
 CSV_MAX = 256 * 1024**2
@@ -46,6 +52,45 @@ def _annee(annee):
     require(re.fullmatch(r"20[0-9]{2}", valeur) and 2007 <= int(valeur) <= _utc().year,
             "Millésime FTS non autorisé.")
     return valeur
+
+
+def catalogue_horizon():
+    """Vérifier la notice et le lien de distribution, sans jamais suivre ce lien."""
+    route = urlsplit(API_HORIZON)
+    fin = monotonic() + cordis_http.DELAI
+    try:
+        with closing(HTTPSConnection(route.hostname, timeout=5)) as connexion:
+            connexion.connect()
+            canal = connexion.sock
+            connexion.request("GET", route.path, headers={
+                "Accept": "application/json", "Accept-Encoding": "identity",
+                "User-Agent": "Transparence-Europe/1 (+https://github.com/transparence-europe-tools/agent)"})
+            with connexion.getresponse() as reponse:
+                require(reponse.headers.get_content_type() == "application/json", "Type de notice inconnu.")
+                brut = cordis_http._corps(reponse, canal, fin, "application/json", 512 * 1024)
+        consultation = _utc()
+        document = te.lire_json(brut)
+    except (OSError, HTTPException, ValueError):
+        raise ValueError("Notice du catalogue européen indisponible ou incomplète.") from None
+    resultat = document.get("result") if isinstance(document, dict) else None
+    require(isinstance(resultat, dict) and resultat.get("id") == JEU_HORIZON,
+            "Notice de jeu de données inattendue.")
+    distributions = resultat.get("distributions")
+    require(isinstance(distributions, list) and 0 < len(distributions) <= 128, "Distributions absentes ou ambiguës.")
+    valides = 0
+    for entree in distributions:
+        require(isinstance(entree, dict), "Distribution invalide.")
+        acces, liens = entree.get("access_url"), entree.get("download_url")
+        if not any(isinstance(v, list) and te.CORDIS in v for v in (acces, liens)):
+            continue
+        format_jeu = entree.get("format")
+        require(isinstance(format_jeu, dict) and format_jeu.get("id") == "CSV"
+                and acces == liens == [te.CORDIS], "Distribution incohérente.")
+        valides += 1
+    require(valides == 1, "Distribution CSV des projets absente ou ambiguë.")
+    # Aucune URL ou mention libre du JSON distant n’est transmise au moteur.
+    return {"url": API_HORIZON, "page": PAGE_HORIZON, "distribution": te.CORDIS,
+            "consultation_utc": consultation.isoformat(), "sha256": hashlib.sha256(brut).hexdigest()}
 
 
 class _Catalogue(HTMLParser):
@@ -166,10 +211,11 @@ def _copier(lire, cible, taille, limite, canal=None, fin=None):
     return empreinte.hexdigest()
 
 
-def _get(url, cible, limite, ancien):
-    # L’appelant interne construit exclusivement les deux adresses du kit.
+def _get_fts(annee, cible, ancien):
+    # Seuls les CSV financiers ont un transport. Le ZIP reste un import local.
+    url = te.FTS.format(_annee(annee))
     route = urlsplit(url)
-    accept = "application/zip" if url == te.CORDIS else "text/csv"
+    accept = "text/csv"
     entetes = {"Accept": accept, "Accept-Encoding": "identity"}
     if ancien:
         for cle, champ, motif in (("etag", "If-None-Match", _ETAG),
@@ -198,7 +244,7 @@ def _get(url, cible, limite, ancien):
                     and "Transfer-Encoding" not in h and re.fullmatch("[0-9]{1,12}", longueur)
                     and reponse.getheader("Content-Encoding", "identity").lower() == "identity",
                     "Export UE inattendu ou partiel. Aucune redirection suivie.")
-            sha = _copier(reponse.read1, cible, int(longueur), limite, canal, fin)
+            sha = _copier(reponse.read1, cible, int(longueur), CSV_MAX, canal, fin)
             meta = {"url": url, "sha256": sha, "consultation_utc": _utc().isoformat()}
             for cle, champ, motif in (("etag", "ETag", _ETAG), ("modification", "Last-Modified", _DATE_HTTP)):
                 valeur = reponse.getheader(champ, "")
@@ -226,7 +272,10 @@ def _obtenir(cache, annee=None, source=None, revalider=False):
             require(instant <= maintenant, "Cache daté du futur.")
             if (not source and not revalider and instant.date() == maintenant.date()
                     and maintenant - instant < FRAICHEUR):
+                if annee is None:
+                    _verifier(ancien["path"], None)
                 return _sortie(ancien)
+        require(annee is not None or source is not None, AIDE_ZIP)
         with tempfile.TemporaryDirectory(dir=cache) as temporaire:
             cible = Path(temporaire) / "transfert"
             if source:
@@ -240,7 +289,7 @@ def _obtenir(cache, annee=None, source=None, revalider=False):
                     require(not f.read(1) and calcul == sha, "Empreinte de l’export fourni non conforme.")
                 meta = {"url": url, "sha256": calcul, "consultation_utc": consultation.isoformat()}
             else:
-                meta = _get(url, cible, limite, ancien)
+                meta = _get_fts(annee, cible, ancien)
                 if meta is None:
                     # Une vraie réponse HTTP 304 est une nouvelle consultation.
                     ancien.update(origine="revalide", consultation_utc=_utc().isoformat())
@@ -259,8 +308,25 @@ def _obtenir(cache, annee=None, source=None, revalider=False):
         raise ValueError("Export UE illisible ou indisponible. Vérifier la source ou fournir le fichier.") from None
 
 
-def cordis(cache, *, revalider=False):
-    return _obtenir(cache, revalider=revalider)
+def cordis(cache, *, archive_locale=None, consultation=None, empreinte=None, revalider=False):
+    """Cache local récent ou import manuel. Aucune requête au serveur de fichiers."""
+    if archive_locale is None:
+        require(consultation is None and empreinte is None, AIDE_ZIP)
+        return _obtenir(cache, revalider=revalider)
+    require(isinstance(archive_locale, (str, Path)) and isinstance(consultation, str), AIDE_ZIP)
+    chemin = Path(archive_locale)
+    _fichier(chemin, ZIP_MAX)
+    try:
+        timestamp(consultation)
+    except (ValueError, OverflowError):
+        raise ValueError("Date de consultation du ZIP invalide. Utiliser le format ISO avec fuseau.") from None
+    if empreinte is None:
+        avant = te.source_etat(chemin)
+        empreinte = te.digest(chemin)
+        te.source_stable(chemin, avant)
+    require(isinstance(empreinte, str) and re.fullmatch("[a-fA-F0-9]{64}", empreinte),
+            "Empreinte locale attendue en SHA-256.")
+    return importer(cache, chemin, te.CORDIS, consultation, empreinte.lower())
 
 
 def fts(cache, annee, *, revalider=False):

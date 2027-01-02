@@ -1,56 +1,59 @@
-# Vérifier le brut et le net d’un projet CORDIS
+# Vérifier un projet de recherche européen
 
-**Le prototype est désactivé par défaut.** Une fois la fonction autorisée localement, le bénévole peut demander à Hermès « Compare ce projet avec mon ZIP CORDIS. Vérifie le brut avec SPARQL, le net avec la fiche et indique les organismes manquants. » Le résultat indique séparément la couverture des deux contrôles.
+## Choisir les pièces utiles
 
-## Comment interpréter le résultat
+Pour une vérification courante, cherchez la convention dans le [jeu de données Horizon Europe](https://data.europa.eu/data/datasets/cordis-eu-research-projects-under-horizon-europe-2021-2027). Téléchargez vous-même la distribution **HORIZON Projects** au format CSV compressé. Conservez son adresse, sa date de consultation et le ZIP d’origine. Le kit lit localement `project.csv` et `organization.csv`. Le [catalogue européen](https://data.europa.eu/api/hub/search/datasets/cordis-eu-research-projects-under-horizon-europe-2021-2027) indique une fréquence mensuelle. Vérifiez la date de la distribution avant chaque analyse.
 
-| Contrôle | Pièces et calcul | En cas d’écart |
+Utilisez [SPARQL EURIO](https://cordis.europa.eu/about/sparql) sur demande pour croiser la convention, les rôles des organismes et les montants bruts. Le graphe couvre la recherche européenne, notamment FP7, Horizon 2020 et Horizon Europe. Sa couverture dépend des relations publiées. Un projet manquant ne permet aucune conclusion sur les aides reçues ailleurs. Pour explorer plusieurs projets, préférez les [exports locaux du graphe](https://data.europa.eu/data/datasets/named-graphs-from-eurio-knowledge-graph). La fréquence annuelle indiquée dans leurs [métadonnées](https://data.europa.eu/api/hub/search/datasets/named-graphs-from-eurio-knowledge-graph) concerne ces exports. La fraîcheur du service interactif reste à vérifier.
+
+| Contrôle | Méthode | Limite |
 |---|---|---|
-| Brut | Comparer le montant du rôle EURIO à `ecContribution` dans `organization.csv`. Utiliser l’identifiant d’organisme à neuf chiffres (PIC) et vérifier le rôle. | Une différence sur une ligne comparable exige un examen. Un rôle absent du graphe reste inconnu pour cette source. |
-| Net | Comparer chaque `netEcContribution` à la contribution nette en euros de la fiche. Relier le champ `rcn` à `data-organizationrcn` et vérifier le rôle. Inclure les tiers une seule fois. | Une part manquante, un identifiant ambigu ou une différence d’un centime bloque le contrôle, même si le total concorde. |
-| Projet | Vérifier le coût total et la contribution UE avec la fiche et les données disponibles dans le graphe. Contrôler les dates et l’empreinte du titre dans EURIO. Comparer la somme des nets au plafond du projet. | Garder les observations distinctes. Examiner toute contradiction établie. |
+| Projet | Comparer séparément coût total, plafond européen, dates et empreinte du titre. | Plusieurs projets ou subventions pour le même identifiant exigent un examen. |
+| Brut | Croiser le PIC à neuf chiffres et le rôle avec `ecContribution` dans le ZIP. | Un rôle, un identifiant, une devise ou un montant absent laisse la comparaison inconnue. |
+| Net | Avec accord, rapprocher `netEcContribution` de la fiche française par référence CORDIS (RCN) et rôle, tiers compris. Vérifier le total et chaque part. | Un écart d’un centime par ligne peut être masqué par le total. Sans lecture de la fiche, le net reste à vérifier manuellement. |
+| Paiements | Vérifier les références et millésimes dans le [Financial Transparency System de l’UE](https://ec.europa.eu/budget/financial-transparency-system/help.html). | Une part EURIO, un plafond ou une consommation publiée ne prouvent aucun paiement définitif. |
 
-Un bénéficiaire peut avoir un brut de 100 € et conserver 75 € nets. Un tiers lié peut avoir 0 € brut et 25 € nets. Les deux lignes concordent si le graphe donne 100 € et 0 € et si la fiche indique 75 € et 25 €. Le financement reste de 100 €. Ne jamais additionner les deux ventilations, inférer un lien par montant ou confondre une affectation avec un versement. Dans [EURIO](https://op.europa.eu/en/web/eu-vocabularies/eurio), le champ `isNet` concerne la fiscalité.
+Exemple fictif. Un bénéficiaire reçoit une affectation de 100 € bruts et conserve 75 € nets. Un tiers lié apparaît pour 0 € brut et 25 € nets. Le financement est de 100 €. Additionner les deux ventilations le doublerait. Ne déduisez aucun lien des seuls montants. La définition des relations figure dans [l’ontologie EURIO](https://op.europa.eu/en/web/eu-vocabularies/eurio).
 
-### Décisions
+## Demander un recoupement
 
-- **Concordance numérique, code 0.** Le diagnostic ne relève pas d’écart sur les données contrôlées. Les vérifications documentaires et FTS restent nécessaires.
-- **Contrôle partiel, code 0 et avertissements.** Les contrôles obligatoires ont réussi. SPARQL peut manquer de rôles, d’identifiants, de montants ou de champs. Un délai dépassé, une indisponibilité ou une troncature signalée laissent également le dossier continuer. Indiquer le nombre de bruts effectivement comparés. Une observation absente ne devient jamais un zéro.
-- **Non vérifié, code 1.** Examiner les limites avant toute remise. Les écarts financiers, les conflits d’identité ou de rôle, une fiche indisponible ou incomplète, les doublons ambigus et les réponses ou caches incohérents restent bloquants. Un avertissement sur une autre ligne ne lève aucun blocage.
+Dans Hermès Desktop, ouvrez les réglages du plugin **te-benevoles**, saisissez **oui** dans **Autoriser le contrôle CORDIS**, enregistrez et relancez Hermès. La commande de discussion `/transparence` confirme le réglage. **Non** retire l’autorisation. Une valeur vide conserve la préférence précédente.
 
-Le diagnostic ne délivre jamais d’autorisation. Il ne produit pas de fichier prêt à déposer et n’écrit ni dans les références ni dans le journal. Conserver les règles du dossier, le tirage de relecture et la décision du bénévole. Aucun écart ne permet à lui seul de conclure à une fraude.
+Dans le profil **te-citoyen**, indiquez le numéro de convention et l’emplacement du ZIP local. Ne joignez aucun export au dialogue. Exemple fictif à adapter.
 
-## Activation dans Hermès Desktop
+> Compare la convention 999999907 à mon ZIP CORDIS local avec SPARQL. Indique combien de contributions brutes sont vérifiables. Je demande aussi la lecture de la fiche de ce projet pour vérifier les parts nettes. Ne réserve et ne dépose rien.
 
-Dans le profil qui a installé le plugin, ouvrez les réglages de **te-benevoles**. Saisissez **oui** dans **Autoriser le contrôle CORDIS**, enregistrez et relancez Hermès. La commande de discussion `/transparence` du profil d’installation indique ensuite « SPARQL autorisé sur demande ». Après une migration, attendez la fin de la mise à jour avant de régler cette option. Pour retirer votre autorisation, saisissez **non** et relancez Hermès. Un champ vide conserve le réglage précédent.
-
-Dans **te-citoyen**, donnez uniquement le numéro du projet et l’emplacement local de l’archive. Ne joignez aucun export au dialogue. [Voir un exemple de demande](../README.md#vérifier-les-contributions-cordis). L’installation, la démonstration et la modification de la préférence ne contactent jamais CORDIS.
-
-## Essais techniques sur une installation manuelle
-
-Les commandes suivantes sont réservées aux personnes qui entretiennent une [installation manuelle](technique.md#installer-manuellement). Les bénévoles qui utilisent le plugin peuvent ignorer cette section.
-
-L’exemple technique utilise un identifiant fictif. Fournir le numéro réel de convention et un ZIP local de projets CORDIS contenant `project.csv` et `organization.csv` au format pris en charge. Les exports Horizon Europe et Horizon 2020 ont été essayés chacun sur un projet. La compatibilité avec d’autres schémas reste à vérifier.
+Pour une [installation manuelle](technique.md#installer-manuellement), les commandes équivalentes sont les suivantes.
 
 ```sh
 python3 kit.py config-sparql etat
 python3 kit.py config-sparql activer
-python3 kit.py comparer-cordis 999999907 --cordis "archive-locale.zip" --sparql
+python3 kit.py comparer-cordis 999999907 --cordis "archive-locale.zip" --sparql --lire-fiche
 python3 kit.py config-sparql desactiver
 ```
 
-Une préférence absente ou désactivée interdit la comparaison, y compris avec un cache existant. L’option complète `--sparql` est également obligatoire à chaque demande. Les commandes habituelles, dont `analyse` et la réanalyse, ne déclenchent aucune de ces lectures.
+- Le graphe exige la préférence active **et** `--sparql` à chaque demande, même avec un cache. L’installation, la démonstration et l’analyse locale ordinaire ne le contactent jamais.
+- Sans `--lire-fiche`, aucune page HTML CORDIS n’est consultée. Pour `comparer-cordis`, cette option ajoute une seule lecture de la fiche française. Pour `analyser-mission --sources-ue`, elle autorise également les deux onglets de suivi de cette convention. Le kit ne suit aucun lien trouvé dans la page ou dans le texte de mission.
+- Les lectures HTML sont bornées aux chemins `/project/id/ID/fr`, `/project/id/ID/reporting` et `/project/id/ID/results`. Le [robots.txt de CORDIS](https://cordis.europa.eu/robots.txt) exclut notamment `/data/`, `/search`, `/publication/` et certains formats téléchargeables. Le kit ne parcourt ni le site ni ces répertoires et ne télécharge aucun ZIP CORDIS automatiquement.
 
-## Lectures et preuves privées
+## Interpréter le diagnostic
 
-La commande relit le ZIP puis la fiche française du projet à chaque exécution. Elle lit le HTML officiel de `https://cordis.europa.eu/project/id/ID/fr`, vérifie l’adresse canonique, les montants du projet, les références d’organismes et les nets. Le lien vers la fiche doit être cité dans le compte rendu. L’option `--consulted-at` conserve une consultation humaine déclarée, distincte de la lecture HTTP et de l’extraction du ZIP.
+| État | Suite à donner |
+|---|---|
+| Concordance numérique, code 0 | Les données contrôlées concordent. Continuer les vérifications documentaires et FTS. |
+| Contrôle partiel, code 0 | Indiquer la couverture effective. Une lecture facultative omise, une donnée SPARQL manquante, une panne ou une troncature signalée ne valent jamais zéro. Les contrôles indépendants continuent. |
+| Non vérifié, code 1 | Examiner tout écart établi, doublon ambigu, réponse incohérente ou échec d’une lecture de fiche demandée. Une lacune ailleurs ne lève aucun blocage. |
 
-Deux requêtes SELECT au maximum partent vers `https://cordis.europa.eu/datalab/sparql-api`, utilisé par l’[éditeur CORDIS](https://cordis.europa.eu/datalab/sparql-endpoint). Les requêtes séparent le projet et les rôles pour éviter les doubles comptages. Voir le [guide SPARQL](https://cordis.europa.eu/about/sparql). Les résultats identiques sont dédupliqués. Plusieurs subventions ou des ressources monétaires partagées par plusieurs lignes distinctes demandent un examen.
+Le diagnostic seul ne valide rien. Il laisse le journal et les versions du dossier intacts. Une anomalie ne constitue pas une preuve de fraude. La relecture et le dépôt manuel restent du ressort du bénévole.
 
-Le seul paramètre externe variable est le numéro de projet de 5 à 12 chiffres ASCII. Les lectures HTTPS GET sont directes, sans authentification, proxy, redirection ni relance. La connexion est limitée à 5 s avec un budget de 18 s par lecture. Les plafonds locaux sont de 2 500 000 octets pour la fiche et de 512 Kio par réponse SPARQL. Une limite atteinte de 8 lignes projet ou de 201 lignes de rôles signale une réponse potentiellement tronquée. Aucune archive n’est téléchargée par le prototype. Le site de dépôt n’est jamais interrogé.
+## Sources techniques et preuves locales
 
-Le cache EURIO est privé et valable au plus 24 heures. Une lecture depuis le cache garde les horodatages initiaux. Ajouter `--actualiser` pour demander une lecture fraîche. Une actualisation en échec ne rétablit jamais le résultat précédent. Une entrée périmée ne sert à aucun calcul.
+Le [guide officiel](https://cordis.europa.eu/about/sparql) décrit SPARQL et les limites des requêtes fédérées. L’[éditeur public CORDIS](https://cordis.europa.eu/datalab/sparql-endpoint) utilise `https://cordis.europa.eu/datalab/sparql-api`. Le kit admet deux modèles fixes de `SELECT DISTINCT` par numéro de projet de 5 à 12 chiffres ASCII. Une requête contrôle les données du projet et l’autre ses rôles. Les relations sont suivies dans les deux sens définis par [EURIO](https://data.europa.eu/s66). Une part doit être reliée au rôle et à une subvention du projet. Sans ce lien, le rôle reste visible avec une part inconnue. Aucune requête libre, fédération distante, pagination ou relance. Les réponses identiques sont dédupliquées et les ressources ambiguës ne sont jamais additionnées.
 
-Chaque diagnostic écrit une preuve JSON distincte sous `te-data/.cordis-sparql/ID/`. Le format 2 sépare `fiche` pour les nets, `beneficiaires` pour les bruts, `limites` pour les blocages et `avertissements` pour les réserves non bloquantes. Les écarts sont en centimes, valeur externe moins valeur du ZIP. La preuve conserve les sources, dates, lignes CSV, requêtes, empreintes et valeurs filtrées. Elle ne conserve ni page brute, ni nom, ni coordonnées. Les empreintes n’authentifient pas l’origine du ZIP fourni.
+Les limites suivantes sont celles du kit. Les pages officielles consultées ne garantissent ni quota ni délai de service. Chaque GET HTTPS part sans clé, cookie, proxy ou redirection. Connexion de 5 secondes au maximum, budget de 18 secondes par lecture, 512 Kio par réponse SPARQL et 2 500 000 octets par page HTML. Les seuils de 8 lignes pour le projet et de 201 pour les rôles servent à détecter une troncature. À partir du seuil, aucun chiffre de la réponse concernée n’est retenu.
 
-Pour tester le kit localement avec des données fictives et des profils temporaires, exécuter `python3 -B -m unittest discover -s tests -v` depuis le dépôt.
+Le cache EURIO reste privé et valable au plus 24 heures. Il conserve les dates initiales. Utilisez `--actualiser` pour demander une nouvelle lecture. Un échec ne rétablit aucune donnée précédente. La preuve de diagnostic dans `te-data/.cordis-sparql/ID/` conserve les sources, horodatages, requêtes, empreintes, lignes CSV et valeurs filtrées. Les écarts en centimes valent montant externe moins montant du ZIP. Aucune page brute, aucun nom et aucune coordonnée ne sont enregistrés. L’empreinte seule ne certifie pas l’origine du ZIP.
+
+**Réutilisation.** Les [mentions légales de CORDIS](https://cordis.europa.eu/about/legal) placent le contenu éditorial appartenant à l’Union sous [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) sauf exception. Citez l’Union européenne, CORDIS, le lien et les modifications. Vérifiez les droits propres aux tiers et à chaque distribution. Le ZIP CSV de projets Horizon Europe renvoie à la [décision 2011/833/UE](https://eur-lex.europa.eu/eli/dec/2011/833/oj). Les licences des données sont distinctes de celle du code.
+
+Sources et conditions consultées le 2 janvier 2027. La disponibilité du service et la couverture d’un projet donné doivent être contrôlées au moment de l’essai.

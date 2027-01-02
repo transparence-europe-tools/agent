@@ -178,16 +178,21 @@ class _Suivi(HTMLParser):
         return {**statut, "categories": {k: n for k, (n, _) in self.groupes.items()}, "exemples": sorted(self.exemples)}
 
 
-def collecter(pid):
+def collecter(pid, *, lire_fiche=False):
     """Conserver séparément les données et la preuve de chaque lecture, y compris partielle."""
-    te.require(isinstance(pid, str), "Identifiant CORDIS invalide.")
+    te.require(type(lire_fiche) is bool, "Autorisation de lecture de fiche invalide.")
+    te.require(type(pid) is str, "Identifiant CORDIS invalide.")
     te.identifier(pid)
     sources, limites = [], []
     for rubrique, label in (("reporting", "Rapport périodique"), ("results", "Catalogue des livrables")):
         url = f"https://cordis.europa.eu/project/id/{pid}/{rubrique}"
-        source = dict(rubrique=rubrique, methode="GET", url=url, etat="non vérifié",
-                      tentative_utc=maintenant().isoformat(), consultation_utc=None, sha256=None, cloture=None)
+        source = dict(rubrique=rubrique, url=url, etat="non vérifié",
+                      consultation_utc=None, sha256=None, cloture=None)
         sources.append(source)
+        if not lire_fiche:
+            limites.append(label + " non consulté")
+            continue
+        source.update(methode="GET", tentative_utc=maintenant().isoformat())
         try:
             corps = cordis_http.lire_suivi(pid, rubrique)
             source.update(consultation_utc=maintenant().isoformat(), sha256=sha256(corps).hexdigest())

@@ -5,15 +5,27 @@ import re
 
 if __package__:
     from .mission import classement, MAX_BYTES
-    from . import signalement
+    from . import ecarts, signalement
     from .vigilance import lire_json, ratio
 else:
     from mission import classement, MAX_BYTES
+    import ecarts
     import signalement
     from vigilance import lire_json, ratio
 
+MAX_CHARS = 3800
 ORDRE = ("Conclusion", "Financement et calcul", "Objectifs et résultats", "Pertinence et limites", "Sources")
 LECTURE = ("Sources", *ORDRE[1:4], "Conclusion")
+
+
+def classer_ecarts(texte, objet):
+    """Ne retrancher ni les preuves ni les réserves pour insérer le résumé."""
+    budget = min(320, MAX_CHARS - len(texte.encode("utf-16-le")) // 2 - 1)
+    resume = ecarts.synthese(objet, budget)
+    if not resume:
+        return texte
+    titre = "\n## Pertinence et limites\n"
+    return texte.replace(titre, titre + resume + "\n", 1)
 
 
 def reordonner(texte, ordre):
@@ -101,7 +113,9 @@ def sources_mission(mission, pieces):
     for n, item in enumerate(pieces, 1):
         if not isinstance(item, dict):
             raise ValueError("Métadonnées de pièce attendues.")
-        url = item["url"]
+        url = item.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError("Adresse de source absente ou invalide.")
         cat = classement(url, mission["sources"])
         if url in urls:
             raise ValueError("Source dupliquée.")
@@ -115,6 +129,9 @@ def sources_mission(mission, pieces):
             continue
         if item.get("accessible") is not True or (n == 1 and item.get("primaire") is not True):
             raise ValueError("Lecture effective d’une pièce primaire requise.")
+        if any(not isinstance(item.get(k), str) or not item[k].strip() or len(item[k].splitlines()) != 1
+               for k in ("date", "nature", "version")):
+            raise ValueError("Date, nature et version de la pièce attendues en texte non vide.")
         jour = date.fromisoformat(item["date"])
         if jour > date.today():
             raise ValueError("Date de consultation future.")
@@ -186,4 +203,5 @@ Confiance : {confiance}
 ## Sources
 {lignes_urls(urls)}
 """
-    return texte, dict(calcul=resultat, comparaison=comparaison_initiale, avis=avis, limites=limites)
+    bilan = dict(calcul=resultat, comparaison=comparaison_initiale, avis=avis, limites=limites)
+    return classer_ecarts(texte, bilan), bilan

@@ -407,7 +407,7 @@ def render(obj):
     if "différent" in obj.get("comparaison", {}).values():
         confiance = "Faible, car le calcul indépendant diverge du signalement initial."
     caution = " Coût publié nul, aucun ratio sur ce coût." if c["cout"] == 0 else ""
-    return f"""# {pid} — {nom}
+    texte = f"""# {pid} — {nom}
 
 - Date de vérification — {obj['date']}
 - Modèle — {obj['modele']}
@@ -446,6 +446,7 @@ Part payée: {pct}
 ## Sources
 {rapports.lignes_urls(urls)}
 """
+    return rapports.classer_ecarts(texte, obj)
 
 
 def check_files(folder, pid):
@@ -590,6 +591,7 @@ def rapport_ouvrage(db, args, version, old):
                 "Référence modifiée pendant la lecture.")
         versions.ajouter(DATA, pid, ancien, "référence")
         revision = versions.ajouter(DATA, pid, fichiers, "réanalyse")
+        print(rapports.ecarts.diagnostic(bilan))
         print(revision.name, "• Référence inchangée. Relecture requise.", *bilan["limites"], *bilan["avis"])
         return
     versions.ajouter(DATA, pid, fichiers, "référence")
@@ -598,6 +600,7 @@ def rapport_ouvrage(db, args, version, old):
     for nom, contenu in fichiers.items():
         atomic(DATA / nom, contenu)
     event(db, pid, "bloqué" if bilan["limites"] else "brouillon", digest(folder / "calcul.json"))
+    print(rapports.ecarts.diagnostic(bilan))
     print(pid, "• Brouillon local. Utiliser remise après contrôle.", *bilan["limites"], *bilan["avis"])
 
 
@@ -796,6 +799,7 @@ def workflow(db, args, cfg):
                     "Dossier modifié en cours de calcul. Arrêt.")
             versions.ajouter(DATA, pid, ancien, "référence")
         revision = versions.ajouter(DATA, pid, copie, "réanalyse" if args.reanalyse else "référence")
+        print(rapports.ecarts.diagnostic(obj))
         if "collecte" in obj:
             if __package__:
                 from . import dossier_ue
@@ -884,7 +888,10 @@ def main():
                           help="Brouillon depuis une copie locale et les seules sources UE")
     auto.add_argument("fichier", type=Path, help="Carte ou copie de mission UTF-8, ou -")
     auto.add_argument("--sources-ue", action="store_true", required=True,
-                      help="Autoriser la lecture des exports et des pages officielles pour ce dossier")
+                      help="Autoriser la consultation du catalogue et des exports financiers")
+    auto.add_argument("--cordis", type=Path, help="ZIP CSV Horizon Europe obtenu manuellement")
+    auto.add_argument("--consulted-at", help="Consultation du ZIP, date et heure ISO avec fuseau")
+    auto.add_argument("--cordis-sha256", help="Empreinte attendue du ZIP si disponible")
     auto.add_argument("--sparql", action="store_true")
     auto.add_argument("--reanalyse", action="store_true")
     auto.add_argument("--initial", type=Path)
@@ -905,6 +912,9 @@ def main():
     complement.add_argument("--cordis", type=Path, required=True)
     complement.add_argument("--consulted-at", help="Consultation déclarée de la fiche officielle")
     complement.add_argument("--sparql", action="store_true", help="Autoriser cette seule lecture")
+    for commande in (auto, complement):
+        commande.add_argument("--lire-fiche", action="store_true",
+                              help="Autoriser une lecture ciblée des pages CORDIS de ce seul projet")
     complement.add_argument("--actualiser", action="store_true", help="Demander une nouvelle lecture")
     reglage = sub.add_parser("config-sparql", help="Autorisation locale du diagnostic CORDIS")
     reglage.add_argument("choix", choices=("etat", "activer", "desactiver"))
@@ -979,9 +989,9 @@ def main():
         args.id = dossier["id"]
     if args.cmd == "compare":
         if __package__:
-            from .vigilance import comparer
+            from .vigilance import calculs_non_verifies, comparer
         else:
-            from vigilance import comparer
+            from vigilance import calculs_non_verifies, comparer
         documents = []
         for path in args.fichiers:
             require(path.is_file() and not path.is_symlink(), "Relevé local requis.")
@@ -992,7 +1002,11 @@ def main():
         require(documents[0]["id"] == documents[1]["id"], "Dossiers distincts.")
         paths = comparer(*documents, strict=args.strict)
         require(not paths, f"{len(paths)} différence(s) à examiner.")
-        print("Relevés concordants", "• mode strict" if args.strict else "• hors horodatage d’extraction")
+        if nombre := calculs_non_verifies(documents[0]):
+            etat = "calcul non vérifié" if nombre == 1 else "calculs non vérifiés"
+            print(f"Aucune différence entre les relevés • {nombre} {etat} par relevé")
+        else:
+            print("Relevés concordants", "• mode strict" if args.strict else "• hors horodatage d’extraction")
         return
     if args.cmd == "demo":
         require(not (DATA / "simulation").is_symlink(), "Lien de simulation refusé")
@@ -1032,6 +1046,17 @@ def main():
     if args.cmd == "analyser-mission":
         require(not args.sparql or conf.get("sparql_enabled") is True,
                 "SPARQL désactivé. Autorisation locale et option --sparql requises.")
+        require(bool(args.cordis) == (args.consulted_at is not None)
+                and (args.cordis or args.cordis_sha256 is None),
+                "Fournir ensemble --cordis et --consulted-at pour importer un ZIP.")
+        if args.consulted_at is not None:
+            try:
+                instant = garde.timestamp(args.consulted_at)
+            except (ValueError, OverflowError):
+                raise ValueError("Consultation du ZIP au format ISO avec fuseau requise.") from None
+            require(instant <= datetime.now(timezone.utc), "Date de consultation du ZIP future.")
+        if args.cordis_sha256 is not None:
+            require(re.fullmatch(r"[a-fA-F0-9]{64}", args.cordis_sha256), "Empreinte SHA-256 invalide.")
         args.dossier = mission.importer(args.fichier)
         args.id = identifier(args.dossier["id"])
         args.replace = False
@@ -1054,7 +1079,9 @@ def main():
                 args.avant = reference_analyse(db, args, args.dossier)
                 # Ne pas bloquer le journal le temps des téléchargements.
                 db.commit()
-                args.collecte = dossier_ue.collecter(DATA, args.dossier, args.model, args.sparql)
+                args.collecte = dossier_ue.collecter(
+                    DATA, args.dossier, args.model, args.sparql, archive_locale=args.cordis,
+                    consultation=args.consulted_at, empreinte=args.cordis_sha256, lire_fiche=args.lire_fiche)
                 db.execute("begin immediate")
                 args.cmd = "analyse"
             output = io.StringIO()

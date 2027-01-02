@@ -62,28 +62,40 @@ def _finances(cache, pid, signature, echecs):
     return fichiers
 
 
-def _diagnostic(data, pid, archive, sparql):
+def _diagnostic(data, pid, archive, sparql, lire_fiche):
     if sparql:
-        return cordis_sparql.comparer(data, pid, archive, actualiser=True, calendrier=True)
+        return cordis_sparql.comparer(data, pid, archive, actualiser=True, calendrier=True, lire_fiche=lire_fiche)
     # Le rapprochement des nets reste indépendant de l'autorisation SPARQL.
     limites = set()
     fichier = cordis_sparql._export(pid, archive, limites)
     fiche = {"url": f"https://cordis.europa.eu/project/id/{pid}/fr"}
-    cordis_fiche.controler(pid, fiche, fichier, limites, calendrier=True)
+    if lire_fiche:
+        cordis_fiche.controler(pid, fiche, fichier, limites, calendrier=True)
+    else:
+        limites.add("Fiche non consultée, contributions nettes à vérifier")
     return dict(fiche=fiche, zip=fichier, limites=sorted(limites), avertissements=[],
                 eurio={}, origine="désactivé", remise_autorisee=False)
 
 
-def collecter(data, mission, modele, sparql):
+def collecter(data, mission, modele, sparql, *, archive_locale=None, consultation=None, empreinte=None,
+              lire_fiche=False):
     """Après le contrôle des doublons. Jamais d'URL fournie par la mission."""
     pid = te.identifier(mission["id"])
     te.require(mission["programme"] in (None, "Horizon Europe", "HORIZON"),
                "Seules les missions Horizon Europe sont prises en charge.")
     cache = data / ".exports-ue"
-    archive = exports_ue.cordis(cache)
+    te.require(type(lire_fiche) is bool, "Autorisation de lecture de la fiche invalide.")
+    archive = exports_ue.cordis(cache, archive_locale=archive_locale, consultation=consultation, empreinte=empreinte)
     signature, resiliation = _convention(archive, mission)
     echecs = []
-    diag = _diagnostic(data, pid, archive["path"], sparql)
+    try:
+        catalogue_ue = exports_ue.catalogue_horizon()
+    except ValueError:
+        catalogue_ue = None
+        echecs.append("Distribution du ZIP non recoupée sur le catalogue européen")
+    if not lire_fiche:
+        echecs.append("Fiche et résultats non consultés, à vérifier manuellement")
+    diag = _diagnostic(data, pid, archive["path"], sparql, lire_fiche)
     te.require(diag["zip"]["sha256"] == archive["sha256"], "ZIP modifié pendant le contrôle.")
     calendrier = diag["fiche"].get("calendrier", {})
     jour = calendrier.get("signature")
@@ -107,7 +119,7 @@ def collecter(data, mission, modele, sparql):
         te.require(source["sha256"] == lecture["sha256"] and source["url"] == lecture["url"],
                    "Export modifié entre la collecte et le calcul.")
         source.update(consultation_declaree=lecture["consultation_utc"], origine=lecture["origine"])
-    suivi = resultats_cordis.collecter(pid)
+    suivi = resultats_cordis.collecter(pid, lire_fiche=lire_fiche)
     for source in suivi["sources"]:
         if source["etat"] == "lu" and source["rubrique"] == "reporting":
             if not source["objectifs"] or not source["jalons"]:
@@ -130,6 +142,7 @@ def collecter(data, mission, modele, sparql):
         objet["limites"].append("Discordance ou incertitude dans le contrôle des contributions")
     objet["limites"].extend(suivi["limites"])
     objet["collecte"] = dict(signature=signature, resiliation=resiliation, catalogue=catalogue,
+                             catalogue_ue=catalogue_ue, lecture_fiche=lire_fiche,
                              echecs=echecs, carte=mission["carte"], en_cours=mission["en_cours"],
                              mission_sha256=sha256(mission["consignes"].encode()).hexdigest())
     objet.update(suivi=suivi, diagnostic=diag, consultation=diag["fiche"].get("consultation_utc"))
@@ -150,7 +163,9 @@ def resume(obj):
     b = bilan(diag)
     print("Convention", obj["id"], "• signature ZIP", obj["collecte"]["signature"] or "inconnue",
           "• plafond", te.eur(c["plafond"]), "• coût", te.eur(c["cout"]), "• statut", c["statut"])
-    print("Nets concordants", b["nets"], "sur", len(c["organismes"]), "• SPARQL", diag["origine"],
+    nets = (f"Nets concordants {b['nets']} sur {len(c['organismes'])}" if diag["fiche"].get("organismes")
+            else "Contributions nettes non recoupées avec la fiche")
+    print(nets, "• SPARQL", diag["origine"],
           "• bruts comparés", b["compares"], "• différences", b["differents"])
     if b["differents"]:
         print("Écarts par sens, sans cumul", te.eur(b["positifs"]), "et", te.eur(b["negatifs"]))
@@ -192,11 +207,18 @@ def presentation(obj):
     collecte, diag = obj["collecte"], obj["diagnostic"]
     sources, suivi = obj["sources"], obj["suivi"]
     fiche, catalogue = diag["fiche"], collecte["catalogue"]
-    cible = [sources[0]["url"], fiche["url"]]
+    catalogue_ue = collecte.get("catalogue_ue")
+    cible = [catalogue_ue["page"] if catalogue_ue else sources[0]["url"], fiche["url"]]
     texte = []
     def notice(n, libelle, sha, instant):
         texte.append(f"[{n}] Nature : {libelle}. Version : empreinte {sha[:16]}. Consulté le {instant[:10]}.")
-    notice(1, "export CORDIS", sources[0]["sha256"], sources[0]["consultation_declaree"])
+    nature = "export CORDIS local" if "catalogue_ue" in collecte else "export CORDIS"
+    notice(1, nature, sources[0]["sha256"], sources[0]["consultation_declaree"])
+    if catalogue_ue:
+        texte.append("[1] Distribution du catalogue vérifiée le " + catalogue_ue["consultation_utc"][:10] +
+                     ". Empreinte calculée localement.")
+    elif "catalogue_ue" in collecte:
+        texte.append("[1] Distribution non vérifiée au catalogue.")
     numeros = {}
     if fiche.get("sha256") and fiche.get("consultation_utc") and fiche.get("organismes"):
         notice(2, "fiche et onglets du projet", fiche["sha256"], fiche["consultation_utc"])
@@ -213,6 +235,8 @@ def presentation(obj):
                              "Versions et avenants à vérifier.")
             if diag["avertissements"]:
                 texte.append("Couverture du graphe à vérifier. Valeurs absentes inconnues.")
+    elif collecte.get("lecture_fiche") is False:
+        texte.append("[2] Fiche non consultée. Contributions nettes à vérifier.")
     else:
         texte.append("[2] Inaccessible. Aucune donnée retenue.")
     if catalogue:

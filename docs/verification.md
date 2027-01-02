@@ -12,13 +12,13 @@ Le JSON contient des **centimes entiers**, les empreintes SHA-256 des exports, l
 
 L’analyse produit `te-data/preuves/ID.json` et `te-data/preuves/ID.md`, y compris si une pièce manque. La fiche courte indique les lignes à rapprocher, les composantes du calcul, la version du kit et ce qui reste à vérifier. La lecture locale des exports et la consultation de la page publique sont deux événements distincts. Une URL d’origine n’atteste pas une consultation.
 
-- Pour préparer une contribution, fournir à l’analyse l’option `--consulted-at` avec la date, l’heure et le fuseau réels de la consultation de la fiche CORDIS. Sans observation, ne pas indiquer d’heure. Le dossier reste un brouillon. L’heure de fin de lecture des fichiers locaux est enregistrée par le script.
+- Pour préparer une contribution, fournir à la commande locale `analyse` l’option `--consulted-at` avec la date, l’heure et le fuseau réels de la consultation de la fiche CORDIS. Sans observation, ne pas indiquer d’heure. Le dossier reste un brouillon. L’heure de fin de lecture des fichiers locaux est enregistrée par le script.
 - Vérifier la convention, les deux sources, les dates et les réserves. Refaire la soustraction à partir des parts nettes et vérifier chaque référence budgétaire. Une donnée inconnue ne vaut jamais zéro.
 - Le journal conserve les identifiants déjà traités. Un fichier facultatif `te-data/deja-traites.json` peut ajouter des exclusions, par exemple `["990000123"]`. Un fichier invalide bloque la vérification. La fonction `check_duplicate` accepte aussi un lecteur de liste commune. Aucun service distant n’est configuré.
 
 ## Vérifier les contributions avec CORDIS
 
-Le [contrôle facultatif](cordis-sparql.md) relit la fiche officielle pour les nets et vérifie les bruts disponibles dans SPARQL. Signaler la couverture et les réserves. Conserver les pièces FTS et les contrôles de relecture dans tous les cas.
+Le [contrôle facultatif](cordis-sparql.md) vérifie les bruts disponibles dans SPARQL. La comparaison des nets avec la fiche officielle nécessite un accord distinct et `--lire-fiche`. Signaler la couverture et les réserves. Conserver les pièces FTS et les contrôles de relecture dans tous les cas.
 
 ## Relire les sources
 
@@ -58,21 +58,22 @@ DEMO
 
 Sur macOS, le lanceur peut utiliser les certificats déjà fournis par certifi dans le Python d’Hermès pour cette commande. Il conserve les réglages TLS explicites. L’identité du serveur et le certificat restent vérifiés.
 
-Après accord pour les lectures UE, Hermès exécute ces commandes dans la compétence installée. Le bénévole peut rester dans l’application.
+Le bénévole [récupère le ZIP des projets](donnees-europeennes.md) puis autorise la consultation de la notice et des exports financiers. Hermès exécute les commandes dans la compétence installée. L’exemple suppose aussi l’accord pour les pages de ce projet. Remplacer l’instant fictif par la consultation effective du ZIP. Sans accord pour la fiche et ses onglets, retirer `--lire-fiche` et conserver le brouillon pour contrôle manuel.
 
 ```sh
 sh lancer.sh mission copie.txt
 sh lancer.sh state 999997321
-sh lancer.sh analyser-mission copie.txt --sources-ue --model MODELE
+sh lancer.sh analyser-mission copie.txt --sources-ue --model MODELE \
+  --cordis projets.zip --consulted-at 2025-06-08T14:30:00+02:00 --lire-fiche
 sh lancer.sh check 999997321
 ```
 
 Pour conserver la référence et créer une copie de comparaison, ajouter `--reanalyse` puis contrôler le numéro renvoyé avec `check ID --version N`. Le diagnostic SPARQL est facultatif. Il exige le réglage local activé et `--sparql`. Le mode de collecte relit alors le graphe en direct. Une indisponibilité ou une couverture partielle du graphe est signalée. Un écart de brut ou de net suspend la remise. La vérification des nets par la fiche fonctionne aussi sans SPARQL.
 
-- **Sources.** Le moteur effectue uniquement des lectures HTTPS à adresses fixes, sans redirection. Le ZIP Horizon Europe fournit le programme, le projet et les organismes. La date de signature est rapprochée de la fiche CORDIS. En cas de conflit aucun millésime n’est choisi. Sans correspondance exacte dans le CSV de signature, le moteur recherche aussi les deux années voisines. Il ne suit aucun lien copié depuis la mission.
-- **Volumes.** Le premier passage peut télécharger plusieurs centaines de mégaoctets. Le plafond est de 128 Mio pour le ZIP et 256 Mio par CSV, avec 600 secondes par export. Le cache privé `te-data/.exports-ue` conserve les fichiers par empreinte. Une entrée intègre reste réutilisable moins de six heures le même jour UTC. Ensuite le moteur tente une lecture conditionnelle et refuse de réutiliser une réponse périmée en cas de panne.
+- **Sources.** Le moteur effectue uniquement des lectures HTTPS à adresses fixes, sans redirection. Le ZIP Horizon Europe fournit le programme, le projet et les organismes. Avec l’accord de lecture, la date de signature est rapprochée de la fiche CORDIS. En cas de conflit aucun millésime n’est choisi. Sans correspondance exacte dans le CSV de signature, le moteur recherche aussi les deux années voisines. Il ne suit aucun lien copié depuis la mission.
+- **Volumes.** Le premier passage peut télécharger plusieurs centaines de mégaoctets. Le plafond est de 128 Mio pour le ZIP et 256 Mio par CSV, avec 600 secondes par export. Le cache privé `te-data/.exports-ue` conserve les fichiers par empreinte. Une entrée intègre reste réutilisable moins de six heures le même jour UTC. Ensuite le moteur demande un ZIP local. Pour les seuls CSV financiers, il tente une lecture conditionnelle et refuse de réutiliser une réponse périmée en cas de panne.
 - **Rapprochement.** Si le champ Project ID n’est pas renseigné, le numéro en tête du libellé, le sigle et le titre doivent correspondre au ZIP. La preuve regroupe les lignes par référence budgétaire. Une seconde année avec identifiant exact peut corroborer les références et les montants. Références partagées, montants contradictoires, périodes multiples ou lecture annuelle manquante empêchent un total indicatif fiable. Une piste reste séparée des champs officiels et suspend la remise. Le montant consommé ne certifie aucun paiement définitif.
-- **Résultats.** Le rapport périodique et le catalogue sont rattachés à la convention par leur adresse canonique. Le moteur n’utilise que les dates, les catégories comptées et des thèmes reconnus. Il ne suit pas les liens des livrables. Si le texte ne permet pas de reconnaître les travaux, le bénévole doit compléter la recherche dans le parcours manuel. La publication d’une notice ne démontre ni l’acceptation ni l’impact.
+- **Résultats.** Avec `--lire-fiche`, le rapport périodique et le catalogue sont rattachés à la convention par leur adresse canonique. Le moteur n’utilise que les dates, les catégories comptées et des thèmes reconnus. Il ne suit pas les liens des livrables. Si le texte ne permet pas de reconnaître les travaux, le bénévole doit compléter la recherche dans le parcours manuel. La publication d’une notice ne démontre ni l’acceptation ni l’impact.
 - **Preuves.** Les trois sources principales du brouillon sont le ZIP, la fiche officielle et le portail financier. Les preuves locales identifient chaque CSV, les onglets de suivi et les éventuelles requêtes SPARQL avec leurs dates, leurs empreintes et leurs limites. Le contenu libre de la mission reste hors de l’archive des calculs. Le contrôle des doublons est répété après les lectures. Les règles de relecture et de dépôt manuel restent applicables.
 
 ## Rapports et contre-expertise

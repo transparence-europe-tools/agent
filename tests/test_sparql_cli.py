@@ -109,32 +109,41 @@ class CommandesSparql(unittest.TestCase):
         self.reponses(**options)
         return avant
 
+    def test_graphe_seul_ne_lit_aucune_page_meme_avec_accord_sparql(self):
+        avant = self.preparer()
+        sortie = self.cli(*self.comparer, "--sparql")
+        self.assertIn("contrôle partiel", sortie)
+        self.assertIn("non consultée", sortie)
+        self.assertIn("Paiements définitifs inconnus", sortie)
+        self.assertCountEqual(self.lectures.read_text().splitlines(), ["projet", "roles"])
+        self.assertEqual(avant, self.reference())
+
     def test_diagnostic_isole_de_la_reference_et_du_journal(self):
         avant = self.preparer()
         self.cli("--update", script="install.py")
         self.cli("--check", script="install.py")
         self.assertIs(json.loads(self.reglages.read_bytes())["sparql_enabled"], True)
-        sortie = self.cli(*self.comparer, "--sparql")
+        sortie = self.cli(*self.comparer, "--sparql", "--lire-fiche")
         self.assertIn("concordance numérique", sortie)
         self.assertIn(f"https://cordis.europa.eu/project/id/{PID}/fr", sortie)
         self.assertEqual(avant, self.reference())
         self.cli("config-sparql", "desactiver")
         self.assertEqual(json.loads(self.reglages.read_bytes())["pseudo"], "Essai_01")
-        self.assertIn("désactivé", self.cli(*self.comparer, "--sparql", code=1))
+        self.assertIn("désactivé", self.cli(*self.comparer, "--sparql", "--lire-fiche", code=1))
         self.assertCountEqual(self.lectures.read_text().splitlines(), ["projet", "roles", "fiche-" + PID])
 
     def test_roles_absents_avertissement_sans_blocage(self):
         avant = self.preparer(roles_vides=True)
-        sortie = self.cli(*self.comparer, "--sparql")
+        sortie = self.cli(*self.comparer, "--sparql", "--lire-fiche")
         self.assertIn("Avertissement", sortie)
         self.assertCountEqual(self.lectures.read_text().splitlines(), ["projet", "roles", "fiche-" + PID])
         self.assertEqual(avant, self.reference())
 
     def test_net_fiche_divergent_meme_avec_cache_sparql(self):
         avant = self.preparer()
-        self.cli(*self.comparer, "--sparql")
+        self.cli(*self.comparer, "--sparql", "--lire-fiche")
         self.reponses(net="89,99")
-        erreur = self.cli(*self.comparer, "--sparql", code=1)
+        erreur = self.cli(*self.comparer, "--sparql", "--lire-fiche", code=1)
         self.assertIn("net", erreur.lower())
         self.assertCountEqual(self.lectures.read_text().splitlines(),
                               ["projet", "roles", "fiche-" + PID, "fiche-" + PID])

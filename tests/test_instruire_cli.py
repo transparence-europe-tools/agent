@@ -37,7 +37,14 @@ if Path(sys.argv[0]).name == "te.py":
             raise ValueError("Panne simulée")
         return source(f"{annee}.csv", te.FTS.format(annee))
 
-    exports_ue.cordis = lambda cache: source("export fictif.zip", te.CORDIS)
+    def catalogue_horizon():
+        if Path("notice-inconnue").is_file():
+            raise ValueError("Métadonnées indisponibles")
+        doc = source("catalogue-ue", exports_ue.API_HORIZON)
+        return dict(url=doc["url"], sha256=doc["sha256"], consultation_utc=doc["consultation_utc"],
+                    distribution=te.CORDIS, page=exports_ue.PAGE_HORIZON)
+
+    exports_ue.catalogue_horizon = catalogue_horizon
     exports_ue.fts = fts
     exports_ue.page_fts = page_fts
     cordis_http.lire_suivi = lambda pid, rubrique: charger(rubrique + "-" + pid)
@@ -54,7 +61,10 @@ class MissionInstallee(unittest.TestCase):
         (self.home / "sitecustomize.py").write_text(sparql.GARDE + SOURCES, encoding="utf-8")
         self.mission = self.home / "copie de la carte.txt"
         self.mission.write_text(CARTE, encoding="utf-8")
-        self.commande = ("analyser-mission", self.mission, "--sources-ue", "--model", "fictif")
+        self.sans_fiche = ("analyser-mission", self.mission, "--sources-ue", "--model", "fictif",
+                           "--cordis", kit.archive, "--consulted-at", "2025-06-01T12:00:00+00:00")
+        self.commande = (*self.sans_fiche, "--lire-fiche")
+        (self.home / "catalogue-ue").write_text("Métadonnées fictives", encoding="utf-8")
         self.versions = self.data / "versions" / PID
         kit.reponses()
         (self.home / "aide").write_text("Export fictif")
@@ -97,6 +107,69 @@ class MissionInstallee(unittest.TestCase):
         self.assertEqual(self.lectures(), [])
         self.assertFalse(self.versions.exists())
 
+    def test_import_manquant_ou_empreinte_incorrecte_avant_reseau(self):
+        message = self.cli("analyser-mission", self.mission, "--sources-ue", code=1)
+        self.assertIn("https://data.europa.eu/data/datasets/", message)
+        self.cli(*self.commande, "--cordis-sha256", "0" * 64, code=1)
+        self.assertEqual(self.lectures(), [])
+        self.assertFalse(self.versions.exists())
+
+    def test_options_zip_incompletes_ou_ambigues_refusees_avant_reseau(self):
+        instant = "2025-06-01T12:00:00Z"
+        base = ("analyser-mission", self.mission, "--sources-ue")
+        for options in (("--cordis", self.kit.archive), ("--consulted-at", instant),
+                        ("--cordis-sha256", "0" * 64),
+                        ("--cordis", self.kit.archive, "--consulted-at", "2025-06-01"),
+                        ("--cordis", self.kit.archive, "--consulted-at", "2099-01-01T00:00:00Z"),
+                        ("--cordis", self.kit.archive, "--consulted-at", instant, "--cordis-sha256", "aa")):
+            with self.subTest(options=options):
+                self.cli(*base, *options, code=1)
+        self.cli(*base, "--lire-fich", code=2)
+        self.cli(*base, "--cordis-sha", "0" * 64, code=2)
+        self.assertEqual(self.lectures(), [])
+        self.assertFalse(self.versions.exists())
+
+    def test_absence_de_lecture_defaut_et_blocage(self):
+        sortie = self.cli(*self.sans_fiche)
+        self.assertIn("Relecture humaine requise.", sortie)
+        self.assertIn("fiche officielle à vérifier", sortie)
+        texte = (self.data / PID / f"TE-{PID}.md").read_text()
+        self.assertIn("fiche officielle à vérifier", texte)
+        self.assertIn("[2] Fiche non consultée.", texte)
+        self.assertNotIn("Inaccessible", texte)
+        self.assertNotIn("Nets concordants", sortie)
+        preuve = (self.data / "preuves" / f"{PID}.md").read_text()
+        self.assertIn("Notice du jeu Horizon Europe", preuve)
+        self.assertIn("Contributions nettes non recoupées", preuve)
+        self.assertNotIn("Nets concordants", preuve)
+        self.assertCountEqual(self.lectures(), ["catalogue-ue", "2024.csv", "aide"])
+        doc = json.loads((self.data / PID / (PID + ".json")).read_bytes())
+        self.assertFalse(doc["collecte"]["lecture_fiche"])
+        self.assertIsNone(doc["consultation"])
+        self.assertTrue(doc["limites"])
+        self.assertEqual(doc["sources"][0]["sha256"], sha256(self.kit.archive.read_bytes()).hexdigest())
+        self.assertEqual(doc["sources"][0]["origine"], "import")
+        self.assertEqual(doc["sources"][0]["consultation_declaree"], "2025-06-01T12:00:00+00:00")
+        self.assertIn("bloqué", self.cli("check", PID, code=1))
+
+    def test_sparql_seul_ne_lit_aucune_page_projet(self):
+        self.cli("config-sparql", "activer")
+        self.cli(*self.sans_fiche, "--sparql", "--cordis-sha256", sha256(self.kit.archive.read_bytes()).hexdigest())
+        self.assertCountEqual(self.lectures(), ["catalogue-ue", "2024.csv", "aide", "projet", "roles"])
+        doc = json.loads((self.data / PID / (PID + ".json")).read_bytes())
+        self.assertFalse(doc["collecte"]["lecture_fiche"])
+        self.assertIsNone(doc["consultation"])
+        self.assertTrue(doc["limites"])
+        self.assertIn("bloqué", self.cli("check", PID, code=1))
+
+    def test_absence_de_notice_ne_valide_pas_la_provenance(self):
+        (self.home / "notice-inconnue").touch()
+        self.cli(*self.commande)
+        doc = json.loads((self.data / PID / (PID + ".json")).read_bytes())
+        self.assertIsNone(doc["collecte"]["catalogue_ue"])
+        self.assertTrue(doc["limites"])
+        self.assertIn("bloqué", self.cli("check", PID, code=1))
+
     def test_doublon_signale_pendant_la_collecte(self):
         (self.home / "doublon-en-cours").write_text(json.dumps([PID]))
         self.assertIn("Doublon", self.cli(*self.commande, code=1))
@@ -117,7 +190,7 @@ class MissionInstallee(unittest.TestCase):
     def test_id_exact_et_livrables_dans_le_brouillon(self):
         self.cli("config-sparql", "activer")
         self.cli(*self.commande)
-        self.assertCountEqual(self.lectures(), ["export fictif.zip", "2024.csv", "aide",
+        self.assertCountEqual(self.lectures(), ["catalogue-ue", "2024.csv", "aide",
                                                 "fiche-" + PID, "results-" + PID, "reporting-" + PID])
         doc = json.loads((self.data / PID / (PID + ".json")).read_bytes())
         self.assertEqual(doc["fts"]["consomme"], 4500)
@@ -128,6 +201,12 @@ class MissionInstallee(unittest.TestCase):
         self.assertEqual(doc["sources"][1]["consultation_declaree"], "2025-06-02T12:00:00+00:00")
         self.assertEqual(doc["diagnostic"]["origine"], "désactivé")
         texte = (self.data / PID / f"TE-{PID}.md").read_text(encoding="utf-8")
+        self.assertIn("https://data.europa.eu/data/datasets/", texte)
+        self.assertNotIn("https://cordis.europa.eu/data/", texte)
+        notice = doc["collecte"]["catalogue_ue"]
+        self.assertIn(notice["page"], texte)
+        self.assertEqual(notice["sha256"], sha256((self.home / "catalogue-ue").read_bytes()).hexdigest())
+        self.assertEqual(notice["distribution"], doc["sources"][0]["url"])
         self.assertIn("prototype", texte)
         self.assertIn("plan de gestion des données", texte)
         self.assertIn(f"https://cordis.europa.eu/project/id/{PID}/fr", texte)
@@ -166,7 +245,7 @@ class MissionInstallee(unittest.TestCase):
                  for p in d.rglob("*") if p.is_file()}
         self.mission.write_text(CARTE.replace("À analyser", "Analyse en cours"), encoding="utf-8")
         self.cli(*self.commande, "--sparql", "--reanalyse")
-        self.assertCountEqual(self.lectures(), ["export fictif.zip", "2024.csv", "2023.csv", "2025.csv", "aide",
+        self.assertCountEqual(self.lectures(), ["catalogue-ue", "2024.csv", "2023.csv", "2025.csv", "aide",
                                                 "fiche-" + PID, "results-" + PID, "reporting-" + PID, "projet", "roles"])
         for path, brut in avant.items():
             self.assertEqual(path.read_bytes(), brut)

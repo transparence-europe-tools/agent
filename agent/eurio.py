@@ -20,11 +20,15 @@ _PROJET = """?p a e:Project ; e:identifier ?id .
  OPTIONAL { ?p e:startDate ?debut }
  OPTIONAL { ?p e:endDate ?fin }
  OPTIONAL { ?p e:hasTotalCost ?c . ?c e:value ?cout . OPTIONAL { ?c e:currency ?deviseCout } }
- OPTIONAL { ?p e:isFundedBy ?subvention .
+ OPTIONAL { ?p (e:isFundedBy|^e:funds) ?subvention .
    OPTIONAL { ?subvention e:hasFundingAmount ?m . ?m e:value ?aide . OPTIONAL { ?m e:currency ?deviseAide } }
  }"""
+# Le rôle reste visible si une part ne peut être reliée à la subvention du projet.
+# Les deux sens des relations sont ceux de l’ontologie EURIO.
 _ROLES = """?p a e:Project ; e:identifier ?id .
- ?p (e:hasInvolvedParty|^e:isInvolvedIn|e:isFundedBy/e:hasBeneficiary|e:isFundedBy/e:hasPayment/e:hasRecipient) ?role .
+ ?p (e:hasInvolvedParty|^e:isInvolvedIn|
+     (e:isFundedBy|^e:funds)/(e:hasBeneficiary|^e:isBeneficiaryOf)|
+     (e:isFundedBy|^e:funds)/(e:hasPayment|^e:isPaymentOf)/(e:hasRecipient|^e:isRecipientOf)) ?role .
  ?role a e:OrganisationRole .
  FILTER NOT EXISTS { ?role a e:PersonRole }
  OPTIONAL { ?role e:roleLabel ?fonction }
@@ -34,6 +38,7 @@ _ROLES = """?p a e:Project ; e:identifier ?id .
    OPTIONAL { ?organisme e:identifier ?refOrg }
  }
  OPTIONAL {
+   ?p (e:isFundedBy|^e:funds)/(e:hasPayment|^e:isPaymentOf) ?part .
    ?role (e:isRecipientOf|^e:hasRecipient) ?part .
    OPTIONAL { ?part e:hasPaymentAmount ?montant .
      OPTIONAL { ?montant e:value ?valeur }
@@ -58,6 +63,8 @@ def maintenant():
 
 
 def requete(pid, type_):
+    te.require(type(pid) is str and type(type_) is str and type_ in _MODELES,
+               "Identifiant ou modèle EURIO invalide.")
     te.identifier(pid)
     champs, motif, limite = _MODELES[type_]
     selection = " ".join("?" + k for k in champs.split())
@@ -66,12 +73,22 @@ def requete(pid, type_):
             f'LIMIT {limite}\n')
 
 
+def autorisee(texte):
+    """Seuls deux SELECT générés par le kit peuvent atteindre le transport HTTP."""
+    if type(texte) is not str or len(texte) > 4096:
+        return False
+    m = re.search(r'VALUES [?]id [{] "([0-9]{5,12})" [}]', texte)
+    return bool(m and any(texte == requete(m[1], cle) for cle in _MODELES))
+
+
 def fonction(texte):
     return {"coordinator": "coordinator", "participant": "participant",
             "thirdParty": "thirdParty", "third party": "thirdParty"}.get(texte)
 
 
 def _champ(k, cellule):
+    te.require(isinstance(cellule, dict) and "type" in cellule and "value" in cellule,
+               "Cellule EURIO illisible.")
     valeur = cellule["value"]
     te.require(isinstance(valeur, str) and len(valeur) <= 4096, "Valeur invalide.")
     if k in _RESSOURCES:
@@ -99,7 +116,7 @@ def _champ(k, cellule):
 def _valider(pid, type_, ligne):
     # Même liste blanche sur le réseau et à la relecture du cache local.
     permis = {k + "_sha256" if k in ("refOrg", "titre") else k for k in _MODELES[type_][0].split()}
-    te.require(isinstance(ligne, dict) and set(ligne) <= permis and ligne["id"] == pid
+    te.require(isinstance(ligne, dict) and set(ligne) <= permis and ligne.get("id") == pid
                and ligne.get("p") and (type_ != "roles" or ligne.get("role")), "Périmètre EURIO incorrect.")
     for k, valeur in ligne.items():
         if k in _RESSOURCES:
@@ -120,15 +137,21 @@ def _valider(pid, type_, ligne):
 
 def decoder(pid, type_, corps):
     """Projection minimale. Les textes libres et les identifiants métier restent hors des preuves."""
+    te.require(type(corps) is bytes and type(type_) is str and type_ in _MODELES,
+               "Format EURIO inattendu.")
     doc = lire_json(corps)
     champs, _, limite = _MODELES[type_]
-    entete = doc["head"]["vars"]
-    bindings = doc["results"]["bindings"]
-    if doc["results"].get("partial") is True or (isinstance(bindings, list) and len(bindings) == limite):
+    te.require(isinstance(doc, dict) and isinstance(doc.get("head"), dict)
+               and isinstance(doc.get("results"), dict), "Résultat EURIO illisible.")
+    entete = doc["head"].get("vars")
+    bindings = doc["results"].get("bindings")
+    if (doc.get("partial") is True or doc["results"].get("partial") is True
+            or isinstance(bindings, list) and len(bindings) >= limite):
         raise cordis_http.Indisponible("Résultat partiel.")
     te.require(set(doc) == {"head", "results"} and set(doc["head"]) <= {"vars", "link"}
                and set(doc["results"]) <= {"bindings", "distinct", "ordered"}
-               and isinstance(entete, list) and sorted(entete) == sorted(champs.split())
+               and isinstance(entete, list) and all(type(v) is str for v in entete)
+               and sorted(entete) == sorted(champs.split())
                and isinstance(bindings, list) and len(bindings) < limite,
                "Réponse partielle ou format EURIO inattendu.")
     lignes = []
@@ -167,6 +190,7 @@ def _relire(cache, signature, instant):
                    and re.fullmatch(r"[a-f0-9]{64}", lecture["sha256"]), "Cache incohérent.")
         debut, fin = (datetime.fromisoformat(lecture[k]) for k in ("tentative_utc", "consultation_utc"))
         te.require(debut.isoformat() == lecture["tentative_utc"] and fin.isoformat() == lecture["consultation_utc"]
+                   and debut.utcoffset() == fin.utcoffset() == timedelta(0)
                    and debut <= fin <= instant, "Horodatages du cache incohérents.")
         if debut <= instant - DUREE:
             raise cordis_http.Indisponible("Cache périmé.")

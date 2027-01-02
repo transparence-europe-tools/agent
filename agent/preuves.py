@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 
 if __package__:
     from . import garde
-    from .vigilance import lire_json
+    from .vigilance import calculs_non_verifies, lire_json
 else:
     import garde
-    from vigilance import lire_json
+    from vigilance import calculs_non_verifies, lire_json
 
 
 def init(db):
@@ -78,6 +78,8 @@ def _collecte(obj, eur):
         empreinte = source.get("sha256") or "empreinte inconnue"
         lignes.append(f"- {nom} · {source['url']} · {instant} · {empreinte}")
 
+    if collecte.get("catalogue_ue"):
+        citer("Notice du jeu Horizon Europe", collecte["catalogue_ue"])
     if collecte["catalogue"]:
         citer("Catalogue FTS", collecte["catalogue"])
     lignes.append("- SPARQL · " + diag.get("origine", "inconnue"))
@@ -85,7 +87,10 @@ def _collecte(obj, eur):
         citer("SPARQL " + cle, source)
     n = len(obj["cordis"]["organismes"])
     bilan = dossier_ue.bilan(diag)
-    lignes.append(f"- Nets concordants entre fiche et ZIP · {bilan['nets']} sur {n}.")
+    if "lecture_fiche" in collecte and not diag["fiche"].get("organismes"):
+        lignes.append("- Contributions nettes non recoupées avec la fiche.")
+    else:
+        lignes.append(f"- Nets concordants entre fiche et ZIP · {bilan['nets']} sur {n}.")
     if "beneficiaires" in diag:
         lignes.append(f"- Bruts comparés entre SPARQL et ZIP · {bilan['compares']} sur {n}. "
                       f"Écarts observés · {bilan['differents']}.")
@@ -103,9 +108,19 @@ def _collecte(obj, eur):
 
 def fiche(obj, version, eur):
     """Distinguer la lecture effective des fichiers et la déclaration du navigateur."""
+    incomplets = calculs_non_verifies(obj)
     pid, c, f = obj["id"], obj["cordis"], obj["fts"]
+    exports = obj.get("sources")
+    if (not isinstance(exports, list) or not exports
+            or any(not isinstance(s, dict) or not isinstance(s.get("url"), str)
+                   or not s["url"].strip() for s in exports)):
+        raise ValueError("Une adresse de source non vide est requise pour chaque export.")
+    for extrait in [c, *c["organismes"]]:
+        debut, fin = extrait.get("ligne_debut"), extrait.get("ligne")
+        if type(debut) is not int or type(fin) is not int or not 1 <= debut <= fin:
+            raise ValueError("Repère de ligne CORDIS invalide dans la preuve.")
     instant = obj["provenance"]["date_extraction_utc"]
-    sources = [dict(item, lecture_locale_utc=instant, nature="export fourni") for item in obj["sources"]]
+    sources = [dict(item, lecture_locale_utc=instant, nature="export fourni") for item in exports]
     sources.append({"url": f"https://cordis.europa.eu/project/id/{pid}/fr",
                     "consultation_declaree": obj.get("consultation"), "nature": "fiche en ligne"})
     if "collecte" in obj:
@@ -113,6 +128,8 @@ def fiche(obj, version, eur):
             item["nature"] = "export · " + item.get("origine", "origine inconnue")
         sources[-1]["sha256"] = obj["diagnostic"]["fiche"].get("sha256")
     verdict = "Bloqué" if obj["limites"] else "Calcul concordant, relecture requise"
+    if incomplets and not obj["limites"]:
+        verdict = "Calcul non vérifié, relecture requise"
     calcul = dict(unite="centime EUR", plafond=c["plafond"], cout=c["cout"], net=c["net"],
                   ecart=c["ecart"], formule="plafond moins somme des contributions nettes",
                   ligne_projet=[c["ligne_debut"], c["ligne"]],
