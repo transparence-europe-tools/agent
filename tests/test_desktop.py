@@ -135,9 +135,14 @@ class Desktop(unittest.TestCase):
         ident = "essai-007"
         dossier = self.data / ident
         dossier.mkdir()
-        original = {"TE-essai-007.md": "Mon annotation", "lecture.md": "Ma lecture", "calcul.json": "{}"}
+        # Avant le journal des ouvrages, seule une référence archivée permet la reprise.
+        versions = importlib.import_module("te_test.agent.versions")
+        original = {"TE-essai-007.md": "Rapport", "lecture.md": "Lecture", "calcul.json": "{}"}
+        versions.ajouter(self.data, ident, {ident + "/" + k: v.encode() for k, v in original.items()}, "référence")
         for name, text in original.items():
             (dossier / name).write_text(text)
+        note = dossier / "lecture.md"
+        note.write_text("Annotation privée")
         self.activate()
         self.assertEqual(model.read_text(), "model: local")
         self.assertEqual(self.settings.read_bytes(), settings)
@@ -149,9 +154,63 @@ class Desktop(unittest.TestCase):
         history = subprocess.check_output(cli + ["versions", ident], text=True)
         self.assertEqual([line.split()[0] for line in history.splitlines()], ["v000001", "v000002", "v000003"])
         for name, text in original.items():
-            self.assertEqual((dossier / name).read_text(), text)
+            expected = "Annotation privée" if name == note.name else text
+            self.assertEqual((dossier / name).read_text(), expected)
             self.assertEqual((self.data / "versions" / ident / "v000001" / ident / name).read_text(), text)
-        self.assertFalse((self.data / "journal.db").exists())
+        for version in ("v000002", "v000003"):
+            copie = self.data / "versions" / ident / version
+            self.assertNotIn("Annotation privée", (copie / ident / "lecture.md").read_text())
+            self.assertTrue((copie / "preuves" / (ident + ".json")).is_file())
+        self.assertFalse(list(self.data.rglob("*.tentative")))
+
+    def test_migration_040_rc2_garde_reglages_et_dossiers(self):
+        self.previous("0.4.0-rc2")
+        config = self.dest / "config.yaml"
+        config.write_text("model: local")
+        journal = self.data / "journal.db"
+        journal.write_bytes(b"historique")
+        note = self.data / "notes.md"
+        note.write_text("Mes notes")
+        fichiers = [self.settings, config, journal, note]
+        avant = [f.read_bytes() for f in fichiers]
+        self.activate()
+        self.activate(cordis_sparql="")
+        self.assertEqual([f.read_bytes() for f in fichiers], avant)
+        self.assertEqual(json.loads(self.stamp.read_text())["version"], importlib.import_module("te_test.install").VERSION)
+        self.assertEqual(len(list(self.dest.parent.glob(".te-backup-*"))), 1)
+        self.assertIn("SPARQL désactivé", desktop.status_text(self.base))
+
+    def test_cordis_facultatif_sans_connexion(self):
+        with patch("socket.socket", side_effect=AssertionError("Réseau interdit")):
+            self.activate(cordis_sparql="")
+            self.assertFalse(self.settings.exists())
+            self.assertIn("SPARQL désactivé", desktop.status_text(self.base))
+            self.activate(cordis_sparql=" Oui ", pseudo="Citoyen")
+            active = self.settings.read_bytes()
+            self.assertIs(json.loads(active)["sparql_enabled"], True)
+            self.assertIn("SPARQL autorisé sur demande", desktop.status_text(self.base))
+            self.activate(cordis_sparql="")
+            self.activate()
+            self.assertEqual(self.settings.read_bytes(), active)
+            self.activate(cordis_sparql="NON")
+            reglage = json.loads(self.settings.read_text())
+            self.assertIs(reglage["sparql_enabled"], False)
+            self.assertEqual(reglage["pseudo"], "Citoyen")
+            self.assertFalse((self.data / ".cordis-sparql").exists())
+
+    def test_cordis_accord_invalide_aucune_ecriture(self):
+        self.activate(pseudo="Citoyen")
+        avant = self.settings.read_bytes()
+        for valeur in ("peut-être", True, 1, "true"):
+            with self.subTest(valeur=valeur), self.assertRaises(ValueError):
+                self.activate(cordis_sparql=valeur, pseudo="Autre")
+            self.assertEqual(self.settings.read_bytes(), avant)
+
+    def test_cordis_import_paquet_du_plugin(self):
+        module = importlib.import_module("te_test.agent.cordis_sparql")
+        self.assertIs(module.te, importlib.import_module("te_test.agent.te"))
+        self.assertIs(module.eurio.te, module.te)
+        self.assertIs(module.cordis_fiche.eurio, module.eurio)
 
     def test_migration_rc1_sans_perte(self):
         self.previous("0.3.0-rc1")

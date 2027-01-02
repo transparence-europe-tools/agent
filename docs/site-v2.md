@@ -1,6 +1,6 @@
 # Transparence Europe · contrat public observé le 1er janvier 2027
 
-La vue française est [Mode d’emploi](https://transparence-europe.eu/?lang=fr&view=agent). Le kit remet un fichier au bénévole et s’arrête. Le bénévole garde la main sur la réservation, la libération et le dépôt. La consultation d’une fiche seule ne réserve rien.
+La vue française est [Mode d’emploi](https://transparence-europe.eu/?lang=fr&view=agent). Après [contrôle de la remise](verification.md#remise-locale-après-contrôle), le kit remet un fichier au bénévole et s’arrête. Le bénévole garde la main sur la réservation, la libération et le dépôt. La consultation d’une fiche seule ne réserve rien.
 
 Cette note décrit l’interface publique à partir des copies obtenues par GET. Le code a été lu comme du texte. Aucun script du site n’a été exécuté pour cette analyse, aucun bouton d’attribution ou de dépôt actionné, aucune opération de l’API appelée. Le comportement du serveur reste **inconnu** au-delà des indications de l’interface.
 

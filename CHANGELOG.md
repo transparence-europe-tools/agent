@@ -1,5 +1,13 @@
 # Historique
 
+## 0.5.0-rc1
+
+- Vérifier les contributions brutes du ZIP avec SPARQL et les contributions nettes sur la fiche CORDIS. Le contrôle est désactivé par défaut et disponible sur demande depuis Hermès Desktop.
+- Signaler les données SPARQL manquantes sans bloquer le dossier. Conserver les différences établies pour examen.
+- Vérifier les montants des infrastructures dans un extrait de source, leurs preuves et les doublons. Accepter le signalement initial copié pour une contre-expertise.
+- Renforcer le contrôle des noms, des liens et des dates. Exclure les annotations personnelles des nouvelles archives et demander les relectures obligatoires avant remise.
+- Migrer les profils intacts créés par le plugin 0.4.0-rc2 et conserver les préférences du bénévole.
+
 ## 0.4.0-rc2
 
 - Conserver les dossiers et les preuves au fil des réanalyses, y compris les annotations apportées au dossier de référence.

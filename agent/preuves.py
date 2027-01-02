@@ -104,7 +104,7 @@ def check_duplicate(db, pid, data, shared=None):
     if shared is not None:
         lists.append(shared())
     for ids in lists:
-        if not isinstance(ids, list) or not all(isinstance(k, str) and re.fullmatch("[0-9]{5,12}", k)
+        if not isinstance(ids, list) or not all(isinstance(k, str) and re.fullmatch(r"(?=.{1,80}$)[A-Za-z0-9]{1,32}(?:-[A-Za-z0-9]{1,32})*", k)
                                                 for k in ids):
             raise ValueError("Liste des dossiers déjà traités invalide.")
         if pid in ids:

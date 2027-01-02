@@ -49,7 +49,7 @@ python3 kit.py check 101217407
 python3 kit.py state 101217407
 ```
 
-Le paramètre facultatif `--model` consigne le nom réel du modèle utilisé. Pour un nouveau calcul, utilisez `--reanalyse` et consultez le [guide des versions](verification.md#retrouver-les-versions).
+Cet exemple produit un brouillon. Le paramètre `--model` consigne le nom réel du modèle utilisé. Pour la remise, fournir aussi les [dates de consultation des sources](verification.md) et respecter les contrôles et les relectures exigés. Pour un nouveau calcul, utilisez `--reanalyse` et consultez le [guide des versions](verification.md#retrouver-les-versions).
 
 ## Suivre une session
 
@@ -70,7 +70,7 @@ Pour une installation ZIP, partez de la nouvelle archive et exécutez les trois 
 
 ## Confidentialité et limites
 
-- Le code Python du kit traite les exports en local. Le modèle choisi et le navigateur peuvent communiquer avec leurs services. Ne partagez ni exports complets, ni données personnelles, ni identifiants dans la conversation ou dans une issue.
+- Le code Python du kit traite les exports en local. Le [contrôle CORDIS facultatif](cordis-sparql.md) consulte la fiche et le graphe EURIO avec le seul identifiant du projet, après activation et sur demande. Le modèle choisi et le navigateur peuvent communiquer avec leurs services. Ne partagez ni exports complets, ni données personnelles, ni identifiants dans la conversation ou dans une issue.
 - Le dossier `te-data` contient le rapport, les preuves, le journal et les préférences. Ne le publiez pas. Le filtre de noms est prudent et imparfait. En cas de doute, arrêtez la contribution.
 - La commande `python3 kit.py report` produit un bilan local. Une adresse facultative donne un brouillon de courriel. Aucun expéditeur n’est intégré.
 - Ce projet indépendant ne représente ni l’Union européenne ni l’équipe de la plateforme. Un écart comptable ne prouve jamais une fraude.

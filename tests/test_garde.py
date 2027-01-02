@@ -50,6 +50,28 @@ class Garde(unittest.TestCase):
             self.assertEqual(rand.call_count, 2)
             self.assertEqual(self.db.execute("select slot from draws order by block").fetchall(), [(1,), (10,)])
 
+    def test_deux_series_de_remises_locales_sans_begin(self):
+        with patch.object(garde.secrets, "randbelow", side_effect=[0, 9]) as tirage:
+            for rang in range(1, 24):
+                pid = str(990000000 + rang)
+                choisi = rang in (4, 23)
+                if rang <= 3 or choisi:
+                    with self.assertRaisesRegex(ValueError, "relecture"):
+                        garde.remettre(self.db, pid, "test", False, None)
+                if choisi:
+                    self.assertFalse(garde.remettre(self.db, pid, "test", True, "non"))
+                    self.assertEqual(garde.decision(self.db), (rang, "échantillon"))
+                self.assertTrue(garde.remettre(self.db, pid, "test", rang <= 3 or choisi,
+                                               "oui" if choisi else None))
+                if rang == 2:
+                    te.event(self.db, pid, "confirmé")
+                with self.assertRaisesRegex(ValueError, "déjà remis"):
+                    garde.remettre(self.db, pid, "test", True, None)
+            self.assertEqual(tirage.call_count, 2)
+            self.assertEqual(self.db.execute("select position from remises where kind='échantillon' "
+                                             "order by position").fetchall(), [(4,), (23,)])
+            self.assertEqual(self.db.execute("select count(*) from attempts").fetchone()[0], 0)
+
     def test_horloge_bornes_et_expiration_anticipee(self):
         start = datetime(2026, 2, 1, 7, tzinfo=timezone.utc)
         value = "2026-02-01T08:00:00+01:00"

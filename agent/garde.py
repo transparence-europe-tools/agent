@@ -58,18 +58,27 @@ def init(db):
     db.execute("""create table if not exists reviews(
         pid text, position integer, kind text, concordance text, instant text,
         digest text not null)""")
+    db.execute("""create table if not exists remises(
+        pid text primary key, position integer unique not null, kind text not null,
+        digest text not null, instant text not null)""")
     db.execute("""create table if not exists attempts(
         seq integer primary key references events(seq), position integer, kind text,
         automatic integer, origin text, reserved_at text, deadline text)""")
 
 
-def decision(db, *, draw=False):
-    """Sous BEGIN IMMEDIATE. Une position ne progresse qu’après confirmation."""
+def decision(db, *, draw=False, pid=None):
+    """Sous BEGIN IMMEDIATE. Une remise et sa confirmation occupent le même rang."""
     if db.execute("""select 1 from events e where status in ('indéterminé','non confirmé')
                       and not exists (select 1 from events n where n.pid=e.pid and n.seq>e.seq)
                       limit 1""").fetchone():
         raise ValueError("Tentative non confirmée. Rapprocher avant le prochain envoi.")
-    pos = db.execute("select count(distinct pid) + 1 from events where status='confirmé'").fetchone()[0]
+    if pid is not None:
+        deja = db.execute("select position,kind from remises where pid=?", (pid,)).fetchone()
+        if deja:
+            return deja
+    pos = db.execute("""select count(*) + 1 from (
+        select pid from events where status='confirmé' union select pid from remises
+    )""").fetchone()[0]
     if pos <= WARMUP:
         return pos, "initial"
     block, offset = divmod(pos - WARMUP - 1, SIZE)
@@ -102,3 +111,18 @@ def verify_review(db, pid, pos, kind, mark):
                      (pid, pos, kind, mark)).fetchone()
     if not row or (kind == "échantillon" and row[0] != "oui"):
         raise ValueError("Relecture humaine requise pour cette version et ce rang.")
+
+
+def remettre(db, pid, mark, relu, concordance):
+    """Réserver le rang une seule fois, après tous les contrôles du fichier."""
+    if db.execute("select 1 from remises where pid=?", (pid,)).fetchone():
+        raise ValueError("Fichier déjà remis. Aucun second exemplaire.")
+    pos, kind = decision(db, draw=True)
+    if kind != "ordinaire" and not relu:
+        raise ValueError(f"Rang {pos} ({kind}) • relecture humaine requise avant remise.")
+    review(db, pid, pos, kind, mark, concordance)
+    if concordance == "non":
+        return False
+    db.execute("insert into remises values (?,?,?,?,?)",
+               (pid, pos, kind, mark, datetime.now(timezone.utc).isoformat()))
+    return True

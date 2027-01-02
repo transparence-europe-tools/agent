@@ -9,11 +9,11 @@ from pathlib import Path
 if __package__:
     from .mission import IDENT, classement
     from .rapports import ORDRE, LECTURE, reordonner
-    from .privacy import _semble_personne, normaliser, possible_name
+    from .privacy import _semble_personne, normaliser, possible_name, nom_url
 else:
     from mission import IDENT, classement
     from rapports import ORDRE, LECTURE, reordonner
-    from privacy import _semble_personne, normaliser, possible_name
+    from privacy import _semble_personne, normaliser, possible_name, nom_url
 
 MAX_CHARS = 3800
 CHAMPS = [
@@ -51,7 +51,7 @@ URL_FTS = re.compile(
     r"https://ec\.europa\.eu/budget/financial-transparency-system/download/20[0-9]{2}_FTS_dataset_en\.csv")
 
 
-def verifier_sources(lines, pid, errors, imposees=(), avis=None):
+def verifier_sources(lines, pid, errors, imposees=(), avis=None, brouillon=False):
     start = lines.index("## Sources")
     src = [line for line in lines[start + 1:] if line.strip()]
     if len(src) != 3:
@@ -72,6 +72,8 @@ def verifier_sources(lines, pid, errors, imposees=(), avis=None):
         url = line[4:]
         try:
             cat = classement(url, imposees)
+            if nom_url(url):
+                errors.append(f"Nom potentiel dans la source [{num}]. Arrêt pour révision.")
         except ValueError as exc:
             errors.append(str(exc))
             continue
@@ -92,9 +94,13 @@ def verifier_sources(lines, pid, errors, imposees=(), avis=None):
             if num == 1 or meta or sum(x.count(f"[{num}]") for x in before) != 1:
                 errors.append("Source inaccessible utilisée comme preuve.")
             continue
-        match = re.fullmatch(r"\[\d\] Nature : \S.{1,100}\. Version : \S.{0,110}\. "
-                             r"Consulté le (\d{4}-\d\d-\d\d)\.", meta[0]) if len(meta) == 1 else None
-        if not match or not valid_date(match[1]) or match[1] > datetime.date.today().isoformat():
+        match = re.fullmatch(r"\[\d\] Nature : \S.{1,100}\. Version : \S.{0,110}?\. "
+                             r"(?:Extrait le (\d{4}-\d\d-\d\d)\. )?"
+                             r"(?:Consulté le (\d{4}-\d\d-\d\d)|Consultation inconnue)\.",
+                             meta[0]) if len(meta) == 1 else None
+        if (not match or not (match[2] or brouillon)
+                or any(not valid_date(jour) or jour > datetime.date.today().isoformat()
+                       for jour in match.groups() if jour)):
             errors.append(f"Source [{num}] sans nature, version et date réelle valide.")
     if set(re.findall(r"\[([123])\]", body)) != used:
         errors.append("Les renvois doivent correspondre aux sources utilisées.")
@@ -120,7 +126,9 @@ def texte_pour_noms(lines):
     champs = tuple(nom + ": " for nom in CORDIS + FTS)
     contenu = []
     for line in lines:
-        if line in RUBRIQUES:
+        if line.startswith("Coordinateur: ") and not _semble_personne(line.split(": ", 1)[1]):
+            contenu.append("|")
+        elif line in RUBRIQUES:
             contenu.append("|")
         elif line.startswith(champs) or line.startswith("- "):
             contenu.append("|" + line)
@@ -146,7 +154,7 @@ def controler(path, projet=None, **options):
     return controler_texte(path, path.read_bytes().decode("utf-8-sig"), projet, **options)
 
 
-def controler_texte(path, text, projet=None, *, imposees=(), avis=None, lecture=False):
+def controler_texte(path, text, projet=None, *, imposees=(), avis=None, lecture=False, brouillon=False):
     errors = []
     if len(text.encode()) > 16_384:
         errors.append("Fichier au-delà de la limite d’import.")
@@ -221,7 +229,7 @@ def controler_texte(path, text, projet=None, *, imposees=(), avis=None, lecture=
             errors.append("Degré de confiance absent ou injustifié.")
         provenance_chiffres(lines[indices[0]+1:indices[-1]], errors, cordis)
     if "## Sources" in lines:
-        verifier_sources(lines, pid, errors, imposees, avis)
+        verifier_sources(lines, pid, errors, imposees, avis, brouillon)
     if cordis and "## Financement et calcul" in lines:
         start = lines.index("## Financement et calcul") + 1
         while start < len(lines) and not lines[start].strip():
@@ -232,6 +240,10 @@ def controler_texte(path, text, projet=None, *, imposees=(), avis=None, lecture=
                 errors.append(f"Ligne financière attendue : {name}.")
             elif name == "Convention" and pid and line != f"Convention: {pid}":
                 errors.append("La convention ne correspond pas au projet.")
+            elif name == "Statut":
+                admis = {"Statut: SIGNED", "Statut: CLOSED", "Statut: TERMINATED"}
+                if line not in admis and not (brouillon and line == "Statut: Indéterminé"):
+                    errors.append("Statut non admis par le site.")
             elif name == "Coordinateur":
                 label = line.split(": ", 1)[1]
                 if label not in ("À vérifier sur la fiche officielle", "Non disponible") and _semble_personne(label):
@@ -241,6 +253,10 @@ def controler_texte(path, text, projet=None, *, imposees=(), avis=None, lecture=
             champs_fts = [line.split(": ", 1)[0] for line in bloc
                           if any(line.startswith(name + ": ") and line[len(name) + 2:].strip()
                                  for name in FTS)]
+            debut_fts = next((i for i, l in enumerate(bloc) if l.startswith(FTS[0] + ": ")), len(bloc))
+            if any(re.search(r"\d[ \u00a0\u202f.'’]\d{3}(?:[ \u00a0\u202f.'’]\d{3})*(?:,\d+)? *€", l)
+                   for l in bloc[debut_fts:]):
+                errors.append("Montant FTS avec séparateur de milliers.")
             if champs_fts != FTS:
                 errors.append("Lignes FTS absentes ou dans le mauvais ordre.")
     if re.search(r"<[^>\n]+>", text):

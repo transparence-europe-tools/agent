@@ -74,7 +74,7 @@ class Protection(unittest.TestCase):
             dossier = Path(tmp)
             te.demo(dossier)
             md = dossier / "TE-999999999.md"
-            texte = md.read_text(encoding="utf-8")
+            texte = md.read_text(encoding="utf-8").replace("Consultation inconnue.", "Consulté le 2025-01-05.")
             def controler(longueur):
                 extra = "a" * (longueur - len(texte))
                 corps = texte.replace("## Conclusion\n", "## Conclusion\n" + extra, 1)

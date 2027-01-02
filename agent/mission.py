@@ -43,6 +43,13 @@ def lire(texte, identifiant=None):
     if not texte.strip() or len(texte.encode()) > MAX_BYTES or "\x00" in texte:
         raise ValueError("Mission vide, trop grande ou invalide.")
     texte = unicodedata.normalize("NFC", texte.lstrip("\ufeff")).replace("\r", "")
+    # Isoler la copie brute sans en extraire de chiffre avant le calcul indépendant.
+    annonces = re.findall(r"(?im)^[ #*\t-]*(?:signalement initial|contribution initiale)\s+#(\d+)", texte)
+    blocs = re.split(r"(?im)^[ \t#*]*(?:signalement initial|contribution initiale)"
+                     r"(?:[ \t]+(?=#)[#][1-9]\d*)?[ \t*]*(?:[:—][ \t]*|$)", texte)
+    if len(blocs) > 2 or (len(blocs) == 2 and not blocs[1].strip()):
+        raise ValueError("Signalement absent ou multiple.")
+    texte, initial = blocs[0], blocs[1].strip() if len(blocs) == 2 else None
     # Le gabarit de réponse contient de faux exemples, parfois une autre liste de champs.
     corps = re.split(r"(?i)Modèle exact\s*:|Réponds en français\. Crée obligatoirement|"
                      r"Réponds directement dans le chat", texte, maxsplit=1)[0]
@@ -72,13 +79,30 @@ def lire(texte, identifiant=None):
     urls = list(dict.fromkeys(u.rstrip(".,;:!)]") for u in re.findall(r'https?://[^\s<>"\]]+', corps)))
     for url in urls:
         verifier_url(url)
-    if re.search(r"(?i)contre[- ]expertise", corps):
-        type_mission = "contre-expertise"
-    else:
-        type_mission = "première analyse"
-    # Le contenu du signalement doit être fourni séparément, après calcul.
-    if re.search(r"(?im)^#* *(?:signalement initial|contribution initiale) *[:—\n]", corps):
-        raise ValueError("Séparer le signalement initial de la mission.")
+    types = set()
+    for valeur in re.findall(r"(?im)^[ #*\t-]*(?:type(?: de (?:la )?mission| d[’']analyse)?|mission|nature de la mission)"
+                             r"[ *\t]*[:—][ *\t]*([^\n]*)", corps):
+        type_lu = valeur.lower().replace("‑", "-").replace("contre expertise", "contre-expertise").strip(" .")
+        if type_lu not in ("première analyse", "contre-expertise"):
+            raise ValueError("Type de mission inconnu.")
+        types.add(type_lu)
+    if re.search(r"(?im)^[ #*\t-]*contre[- ‑]expertise\b", corps):
+        types.add("contre-expertise")
+    if re.search(r"(?im)^[ #*\t-]*première analyse\b", corps):
+        types.add("première analyse")
+    if not types and transport:
+        types.add("première analyse")
+    if len(types) != 1:
+        raise ValueError("Type de mission inconnu ou contradictoire.")
+    type_mission = types.pop()
+    if initial and type_mission != "contre-expertise":
+        raise ValueError("Signalement réservé à une contre-expertise.")
+    numeros = set(re.findall(r"(?im)^(?:[ #*\t-]*contre[- ‑]expertise(?: indépendante)?|"
+                             r"[ #*\t-]*signalement(?: associé)?)[ \t:—(]*#([1-9]\d*)", corps))
+    numeros.update(annonces)
+    if len(numeros) > 1 or any(not re.fullmatch("[1-9][0-9]{0,17}", n) for n in numeros):
+        raise ValueError("Numéros de signalement contradictoires.")
+    numero = next(iter(numeros), None)
     valeurs = {}
     for cle, forme in (("plafond", r"plafond(?: UE)?|contribution maximale de l['’]UE dans l['’]export CORDIS"),
                        ("cout", r"coût total"), ("initial", r"rapport 2020|estimation initiale|initial"),
@@ -95,7 +119,7 @@ def lire(texte, identifiant=None):
             raise ValueError("Liste de contributions ambiguë.")
         valeurs["contributions"] = parts
     return dict(id=pid, projet=nom, programme=programme, pays=pays, type=type_mission,
-                chiffres=valeurs, sources=urls, consignes=texte)
+                chiffres=valeurs, sources=urls, consignes=texte, initial=initial, numero=numero)
 
 
 def importer(path, identifiant=None):

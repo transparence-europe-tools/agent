@@ -5,8 +5,12 @@ import json
 from pathlib import Path
 import re
 
-import garde
-from check_md import controler_texte
+if __package__:
+    from . import garde
+    from .check_md import controler_texte
+else:
+    import garde
+    from check_md import controler_texte
 
 AUTO_DEPOSIT = False
 

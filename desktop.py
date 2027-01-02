@@ -35,7 +35,7 @@ def prepare(home, state, preferences):
         if not state.get("created"):
             install(base, check_only=True)
             return
-        if install(base, migrate_from=("0.2.0", "0.3.0-rc1", "0.3.0-rc2", "0.4.0-rc1"), probe=probe):
+        if install(base, migrate_from=("0.2.0", "0.3.0-rc1", "0.3.0-rc2", "0.4.0-rc1", "0.4.0-rc2"), probe=probe):
             return
     else:
         if state.get("created"):
@@ -79,6 +79,13 @@ def sync_preferences(dest, state, preferences):
         if value or key in managed:
             updated[key] = value
             managed.add(key)
+    # Une préférence vide n'annule pas un choix antérieur du propriétaire.
+    accord = preferences.get("cordis_sparql")
+    if accord is not None:
+        if not isinstance(accord, str) or accord.strip().casefold() not in ("", "oui", "non"):
+            raise ValueError("Pour CORDIS, indiquez oui ou non ou laissez le champ vide.")
+        if accord.strip():
+            updated["sparql_enabled"] = accord.strip().casefold() == "oui"
     validate({**DEFAULT, **updated})
     if updated != current:
         dump(path, updated)
@@ -96,12 +103,14 @@ def status_text(home):
     except (OSError, ValueError, KeyError, TypeError):
         return "Le profil te-citoyen existe déjà et diffère du kit. Aucun fichier remplacé."
     try:
-        _, _, incompatible = local_settings(dest)
+        _, current, incompatible = local_settings(dest)
     except (OSError, ValueError, TypeError, AttributeError):
         return "Réglages illisibles. Ne lancez pas de mission avant vérification."
     if incompatible:
         return ("Mission bloquée. L’ancienne adresse ou l’autorisation de dépôt automatique "
                 "est incompatible avec cette version. Vos réglages sont conservés. "
                 "Consultez la rubrique « Mettre à jour » du guide avant de reprendre.")
+    accord = "autorisé sur demande" if current.get("sparql_enabled") is True else "désactivé"
     return ("Le profil te-citoyen est installé. Sélectionnez-le dans Hermès, "
-            "choisissez votre modèle et demandez la démonstration locale.")
+            "choisissez votre modèle et demandez la démonstration locale. "
+            f"Contrôle CORDIS par SPARQL {accord}.")

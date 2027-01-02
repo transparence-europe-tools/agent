@@ -4,10 +4,12 @@ from decimal import Decimal
 import re
 
 if __package__:
-    from .mission import classement
+    from .mission import classement, MAX_BYTES
+    from . import signalement
     from .vigilance import lire_json, ratio
 else:
-    from mission import classement
+    from mission import classement, MAX_BYTES
+    import signalement
     from vigilance import lire_json, ratio
 
 ORDRE = ("Conclusion", "Financement et calcul", "Objectifs et résultats", "Pertinence et limites", "Sources")
@@ -38,11 +40,20 @@ def lire_objet(chemin):
 def confronter(calcul, chemin, mission):
     """Appelé seulement après calcul indépendant. Ne pas recopier le texte initial."""
     contre = mission["type"] == "contre-expertise"
-    if contre != bool(chemin):
-        raise ValueError("Contre-expertise : signalement initial séparé requis uniquement pour ce parcours.")
+    copie = mission.get("initial")
+    if int(bool(copie)) + int(bool(chemin)) != int(contre):
+        raise ValueError("Fournir un seul signalement initial pour une contre-expertise.")
     if not contre:
         return {}
-    precedent = lire_objet(chemin)
+    if copie:
+        precedent = signalement.extraire(copie, mission, calcul)
+    elif hasattr(chemin, "is_file") and chemin.suffix.lower() != ".json":
+        if chemin.is_symlink() or not chemin.is_file() or chemin.stat().st_size > MAX_BYTES:
+            raise ValueError("Fichier du signalement invalide.")
+        texte = chemin.read_text(encoding="utf-8-sig")
+        precedent = signalement.extraire(texte, mission, calcul)
+    else:
+        precedent = lire_objet(chemin)
     if precedent.get("id") != mission["id"] or not isinstance(precedent.get("champs"), dict):
         raise ValueError("Signalement d’un autre dossier ou champs manquants.")
     initial = precedent["champs"]
@@ -56,6 +67,17 @@ def confronter(calcul, chemin, mission):
         resultat[cle] = ("indéterminé" if avant is None or valeur is None else
                          "concordant" if valeur == avant else "différent")
     return resultat
+
+
+def entete(type_mission, numero, champs, bloque):
+    if type_mission != "contre-expertise":
+        return "", "Analyse simple", "Aucun"
+    ref = "#" + numero if numero else None
+    titre = "Contre-expertise" + (" (" + ref + ")" if ref else "") + " · "
+    if ref and champs and not bloque and set(champs.values()) == {"concordant"}:
+        return titre, "Contre-expertise concordante", ref
+    # En v6, une divergence ne doit jamais être présentée comme une concordance.
+    return titre, "Analyse simple", "Aucun"
 
 
 def comparaison(champs):
@@ -104,7 +126,7 @@ def lignes_urls(urls):
     return "\n".join(f"[{i+1}] {u}" for i, u in enumerate(urls + ["Non utilisée"] * (3-len(urls))))
 
 
-def infrastructure(mission, pieces, signalement, eur):
+def infrastructure(mission, pieces, signalement, eur, *, attestation=None):
     # Ne pas prendre les chiffres annoncés dans la mission comme preuve.
     if pieces.get("id") != mission["id"] or pieces.get("perimetre_comparable") is not True:
         raise ValueError("Identifiant et comparabilité des estimations à vérifier.")
@@ -116,21 +138,38 @@ def infrastructure(mission, pieces, signalement, eur):
     annonces = mission["chiffres"]
     if any(k in annonces and Decimal(annonces[k])*100_000_000 != resultat[k] for k in ("initial", "final")):
         avis.append("Différence avec les estimations annoncées, contrôler le périmètre.")
+    limites = []
+    attestation = attestation or {}
+    for cle in ("initial", "final"):
+        if not attestation.get(cle):
+            limites.append("Montant " + cle + " non vérifié dans la source primaire.")
+    # Les seules valeurs monétaires du rapport sont les opérandes et le calcul dérivé.
+    libres = [pieces[k] for k in ("repere", "objectifs", "limites", "projet")]
+    libres.extend([pieces.get("modele", ""), *notes])
+    if any(re.search(r"(?i)€|\beur(?:os?)?\b|\b(?:USD|CHF|GBP)\b|[$£]|%", s) for s in libres):
+        raise ValueError("Montant libre sans preuve dans le texte.")
     ident = mission["id"]
-    titre = pieces["projet"]
-    reserve = " ".join(avis)
+    if "différent" in comparaison_initiale.values():
+        limites.append("Divergence avec le signalement initial.")
+    prefixe, constat, associe = entete(mission["type"], mission.get("numero"), comparaison_initiale, limites)
+    titre = prefixe + pieces["projet"]
+    reserve = " ".join(avis + limites)
+    confiance = ("Faible, car les montants restent à confirmer dans la source primaire." if limites
+                 else "Moyen, car la variation des estimations est reproductible mais la cause reste à documenter.")
+    if "différent" in comparaison_initiale.values():
+        confiance = "Faible, car le calcul indépendant diverge du signalement initial."
     contexte = "\n".join(notes)
     texte = f"""# {ident} — {titre}
 
 - Date de vérification — {date.today()}
 - Modèle — {pieces.get("modele", "Non précisé")}
-- Constat — Analyse simple
-- Résultat du calcul — Calcul reproduit
-- Signalement associé — Aucun
+- Constat — {constat}
+- Résultat du calcul — {"Indéterminé" if limites else "Calcul reproduit"}
+- Signalement associé — {associe}
 - Pertinence — Impact à confirmer
 
 ## Conclusion
-Confiance : Moyen, car la variation des estimations est reproductible mais la cause reste à documenter.
+Confiance : {confiance}
 
 ## Financement et calcul
 [1] {pieces['repere']}. Montants en euros sur un périmètre et une base de prix comparables.
@@ -147,4 +186,4 @@ Confiance : Moyen, car la variation des estimations est reproductible mais la ca
 ## Sources
 {lignes_urls(urls)}
 """
-    return texte, dict(calcul=resultat, comparaison=comparaison_initiale, avis=avis)
+    return texte, dict(calcul=resultat, comparaison=comparaison_initiale, avis=avis, limites=limites)

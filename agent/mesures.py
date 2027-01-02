@@ -11,7 +11,7 @@ from bisect import bisect_right
 from datetime import datetime, timezone
 from pathlib import Path
 
-ACTIONS = {"state", "analyse", "check", "approve", "begin", "submitted", "confirm", "reconcile",
+ACTIONS = {"remise", "rapport", "state", "analyse", "check", "approve", "begin", "submitted", "confirm", "reconcile",
            "review", "reserve", "decision"}
 MOTIFS = {"analyse", "sources", "personne", "relecture", "reservation", "domaine",
           "doublon", "controle", "preuve", "etat", "validation", "mode", "format",
@@ -24,8 +24,10 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def _pid(pid):
-    if not isinstance(pid, str) or not re.fullmatch("[0-9]{5,12}", pid):
+def _pid(pid, *, ouvrage=False):
+    if not ouvrage and isinstance(pid, str) and not re.fullmatch("[0-9]{5,12}", pid):
+        raise ValueError("Identifiant de dossier invalide.")
+    if not isinstance(pid, str) or not re.fullmatch(r"(?=.{1,80}$)[A-Za-z0-9]{1,32}(?:-[A-Za-z0-9]{1,32})*", pid):
         raise ValueError("Identifiant de dossier invalide.")
 
 
@@ -76,7 +78,8 @@ def record_tokens(db, pid, usage_id, input_tokens=None, cached_tokens=None, outp
 
 
 def blocked(db, pid, action, motif):
-    _pid(pid)
+    _pid(pid, ouvrage=action == "rapport" or bool(db.execute(
+        "SELECT 1 FROM events WHERE pid=?", (pid,)).fetchone()))
     if action not in ACTIONS or motif not in MOTIFS:
         raise ValueError("Action ou motif de blocage inconnu.")
     db.execute("INSERT INTO mesure_blocages(pid,action,motif,instant) VALUES(?,?,?,?)",
@@ -147,7 +150,7 @@ def _journal(db):
     for i, (nom, sql) in enumerate(sources, 2):
         limites = [r[i] + 1 for r in bornes]
         for seq, pid, instant, *valeurs in db.execute(sql):
-            _pid(pid)
+            _pid(pid, ouvrage=True)
             ligne = dict(seq=seq, instant=_horodatage(instant))
             if nom == "evenements":
                 statut, = valeurs

@@ -7,6 +7,13 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+if __package__:
+    from .check_md import texte_pour_noms
+    from .privacy import nom_url, possible_name
+else:
+    from check_md import texte_pour_noms
+    from privacy import nom_url, possible_name
+
 
 def _verifier(ok):
     if not ok:
@@ -44,15 +51,56 @@ def _contenu(dossier, base):
             yield p.relative_to(base).as_posix(), _lire(p)
 
 
-def capturer(data, pid, *, ouvrage=False, empreinte=None):
-    """Inclure les annotations et les deux preuves, jamais la configuration."""
+def capturer(data, pid, *, ouvrage=False, empreinte=None, reconstruire=None):
+    """Seuls le calcul et les productions du moteur entrent dans une nouvelle version."""
     _racine(data, pid)
     dossier = _dossier(data / pid)
-    fichiers = dict(_contenu(dossier, data))
+    calcul = "calcul.json" if ouvrage else pid + ".json"
+    brut = _lire(dossier / calcul)
+    _verifier(empreinte is None or _sha(brut) == empreinte)
+    _verifier(not ouvrage or not (dossier / (pid + ".json")).exists())
+    noms = [calcul, f"TE-{pid}.md", "lecture.md"]
+    for nom in noms:
+        _verifier(not (dossier / nom).is_symlink())
+    liste = historique(data, pid)
+    if liste:
+        # La toute première référence est déjà archivée. Ne jamais reprendre
+        # une version de travail annotée, même si plusieurs copies anciennes existent.
+        racine, fiche, _ = liste[0]
+        _verifier(fiche["origine"] == "référence" and
+                  fiche["fichiers"].get(f"{pid}/{calcul}") == _sha(brut))
+        attendus = [f"{pid}/{nom}" for nom in noms] + [f"preuves/{pid}.{e}" for e in ("md", "json")]
+        return {nom: _lire(racine / nom) for nom in attendus if nom in fiche["fichiers"]}
+    if empreinte is not None:
+        # Ancienne installation sans archive. Rééditer depuis le relevé du
+        # journal plutôt que copier du texte libre non authentifié.
+        _verifier(not ouvrage and reconstruire is not None)
+        return reconstruire(brut)
+    fichiers = {f"{pid}/{nom}": _lire(dossier / nom)
+                for nom in noms if (dossier / nom).is_file()}
+    for nom, corps in fichiers.items():
+        if nom.endswith(".md"):
+            texte = corps.decode("utf-8")
+            _verifier(not re.search(r"(?i)@|(?:annotation|note) (?:privée|personnelle)", texte))
+            lignes = []
+            for ligne in texte.splitlines():
+                url = re.fullmatch(r"\[[123]\] (https://\S+)", ligne)
+                if url:
+                    _verifier(not nom_url(url[1]))
+                else:
+                    lignes.append(ligne)
+            _verifier(not possible_name(texte_pour_noms(lignes)))
     _verifier(f"{pid}/TE-{pid}.md" in fichiers)
     if ouvrage:
         _verifier(f"{pid}/calcul.json" in fichiers and f"{pid}/lecture.md" in fichiers)
         _verifier(f"{pid}/{pid}.json" not in fichiers)
+        calc = fichiers[f"{pid}/calcul.json"]
+        _verifier(empreinte is None or _sha(calc) == empreinte)
+        if "attestation" in json.loads(calc):
+            for ext in ("md", "json"):
+                nom = f"preuves/{pid}.{ext}"
+                fichiers[nom] = _lire(_dossier(data / "preuves") / (pid + "." + ext))
+            _verifier(json.loads(fichiers[f"preuves/{pid}.json"])["releve_sha256"] == _sha(calc))
     else:
         brut = fichiers.get(f"{pid}/{pid}.json")
         _verifier(brut and (empreinte is None or _sha(brut) == empreinte))
@@ -94,9 +142,9 @@ def ajouter(data, pid, fichiers, origine):
     liste = historique(data, pid)
     empreintes = {nom: _sha(b) for nom, b in fichiers.items()}
     if origine == "référence":
-        for p, fiche, _ in reversed(liste):
+        for p, fiche, _ in liste:
             if fiche["origine"] == origine:
-                if fiche["fichiers"] == empreintes:
+                if all(fiche["fichiers"].get(k) == v for k, v in empreintes.items()):
                     return p
                 break
     numero = len(liste) + 1

@@ -73,6 +73,40 @@ class Filtres(unittest.TestCase):
                 for original in ("SIMULATION", "Objectifs examinés"):
                     self.assertIn("Nom potentiel", str(self.erreurs(DOCUMENT.replace(original, nom))))
 
+    def test_organismes_composes(self):
+        for label in ("Zylorix S.A.", "Zylorix SA", "Zylorix Technologies SAS",
+                      "Zylorix Systems GmbH", "Université de Zylorix",
+                      "Institut national de recherche Zylorix", "Centre de recherche Zylorix ASBL"):
+            with self.subTest(label=label):
+                self.assertFalse(_semble_personne(label))
+                self.assertEqual(self.erreurs(DOCUMENT.replace("Zylorix SAS", label)), [])
+        for label in ("Élyx Zorvane SA", "élyx zorvane gmbh", "Institut Élyx Zorvane"):
+            self.assertTrue(_semble_personne(label))
+
+    def test_signatures_et_patronymes(self):
+        for ligne in ("élyx zorvane", "Zorvane", "zorvane", "Signé par zorvane",
+                      "Signataire : zOrVaNe", "Nom du responsable : zorvane",
+                      "Le dossier cite élyx zorvane.", "Contact : élyx de la\\nzorvane"):
+            with self.subTest(ligne=ligne):
+                self.assertTrue(possible_name(ligne))
+                self.assertIn("Nom potentiel", str(self.erreurs(DOCUMENT.replace("Objectifs examinés", ligne))))
+        self.assertFalse(possible_name("La personne de contact est inconnue."))
+
+    def test_confidentialite_des_sources(self):
+        from rapports import LECTURE, reordonner
+        from te import CORDIS
+        self.assertEqual(self.erreurs(DOCUMENT.replace(FICHE, CORDIS)), [])
+        for chemin in ("personnes/zorvane", "rapport?signataire=zorvane", "archive#contact=zorvane",
+                       "archives/%25C3%25A9lyx%2520zorvane.pdf", "archive?q=elyx_zorvane"):
+            url = "https://documentation.invalid/" + chemin
+            doc = DOCUMENT.replace(EXPORT, url)
+            for lecture, texte in ((False, doc), (True, reordonner(doc, LECTURE))):
+                with self.subTest(chemin=chemin, lecture=lecture):
+                    erreurs, _ = controler_texte(PATH, texte, imposees=(url,), lecture=lecture)
+                    self.assertIn("Nom potentiel", str(erreurs))
+        self.assertEqual(self.erreurs(DOCUMENT.replace(EXPORT,
+                         "https://documentation.invalid/rapport%20annuel.pdf")), [])
+
     def test_sources_precises(self):
         self.assertEqual(self.erreurs(DOCUMENT), [])
         self.assertEqual(self.erreurs(DOCUMENT.replace(EXPORT, "Non utilisée")
